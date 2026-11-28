@@ -11,7 +11,9 @@
   import BankPicker from './BankPicker.svelte';
   import QuestionPartsEditor from './QuestionPartsEditor.svelte';
   import { formatParts, questionPartsPointTotal } from '../../lib/question-format';
-  let { draft, selectBank = false, newForTest = false }: { draft: EditorDraft; selectBank?: boolean; newForTest?: boolean } = $props();
+  let { draft, selectBank = false, newForTest = false, lineBreakTarget }: {
+    draft: EditorDraft; selectBank?: boolean; newForTest?: boolean; lineBreakTarget?: 'question' | 'solution';
+  } = $props();
   let creatingNarrative = $state(false);
   let narrativeTitle = $state('');
   let narrativeBody = $state('');
@@ -40,6 +42,9 @@
     draft.fields.parts = undefined;
   }
 </script>
+{#snippet lineBreakHint()}
+  <p class="note equation-hint">Inside the display equation, type <code>\</code> followed by a newline where the expression can continue. Use <strong>Save for this test</strong> to update this copy.</p>
+{/snippet}
 <div class="question-form" bind:this={form}>
   <div class="question-type">
     <label>Question type<select value={draft.mcq ? 'mcq' : 'frq'} onchange={e => changeType(e.currentTarget.value === 'mcq')}><option value="frq">Written response</option><option value="mcq">Multiple choice</option></select></label>
@@ -47,14 +52,16 @@
       <button type="button" onclick={useParts}>+ Add question parts</button>
     {/if}
   </div>
+  {#if lineBreakTarget === 'question'}{@render lineBreakHint()}{/if}
   {#if draft.fields.parts && !draft.mcq}
     <QuestionPartsEditor context={`${draft.id}:question-parts`} bind:parts={draft.fields.parts} imageBankId={draft.sourceBankId} />
     <button class="structure" type="button" onclick={flattenParts}>Convert parts back to question text</button>
   {:else}
-    <MarkupEditor context={`${draft.id}:question`} label="Question" bind:value={draft.fields.body} imageBankId={draft.sourceBankId} />
+    <MarkupEditor context={`${draft.id}:question`} label="Question" bind:value={draft.fields.body} imageBankId={draft.sourceBankId} focusOnMount={lineBreakTarget !== 'solution'} />
   {/if}
   {#if draft.mcq}<ChoiceEditor context={draft.id} bind:choices={draft.fields.choices} bind:answer={draft.fields.answer} imageBankId={draft.sourceBankId} />{/if}
-  <MarkupEditor context={`${draft.id}:solution`} label="Solution" bind:value={draft.fields.solution} rows={6} imageBankId={draft.sourceBankId} />
+  {#if lineBreakTarget === 'solution'}{@render lineBreakHint()}{/if}
+  <MarkupEditor context={`${draft.id}:solution`} label="Solution" bind:value={draft.fields.solution} rows={6} imageBankId={draft.sourceBankId} focusOnMount={lineBreakTarget === 'solution'} />
   <div class="metadata">{#if draft.fields.parts?.pointsMode === 'parts' && !draft.mcq}<label>Total points<output>{questionPartsPointTotal(draft.fields.parts)}</output></label>{:else}<label>Points<input type="number" min="0" step="0.5" bind:value={draft.fields.points} /></label>{/if}<label>Tags<input bind:value={draft.fields.tagInput} placeholder="calculus, derivatives" /></label></div>
   <details open><summary>Curriculum placement</summary>{#if selectBank}
     <BankPicker label="Question bank" value={draft.bankId ?? draft.sourceBankId ?? bankView.activeBankId} onchange={id => editor.setTarget(draft, id)} />
@@ -87,6 +94,7 @@
   details { display: grid; gap: .5rem; }
   summary { cursor: pointer; margin-bottom: .75rem; font-size: 13px; }
   .note { color: var(--text-2); font-size: 12px; }
+  .equation-hint { margin: 0; }
   .structure { justify-self: start; }
   output { min-height: 2rem; display: flex; align-items: center; font-weight: 600; color: var(--text-1); }
 </style>

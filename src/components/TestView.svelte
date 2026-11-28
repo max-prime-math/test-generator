@@ -6,8 +6,8 @@
   import { narratives } from '../lib/narratives.svelte';
   import { CLASSES, DEMO_CLASSES, findSection } from '../lib/curriculum';
   import { customClasses } from '../lib/custom-classes.svelte';
-  import { type GradebookSection, type McqChoiceColumns, type Question, type PageNumberPlacement, type SavedTest, type TestType } from '../lib/types';
-  import { generateTypst, generatePreamble, generateAnswerKeyPage, hasMcqAnswers, pointsTotalPreview, questionLabels, sortQuestions, usesDefaultAnswerSpaceFill, MCQ_POSITION_SELECTOR, type McqPosition } from '../lib/typst/template';
+  import { type EquationLayout, type GradebookSection, type McqChoiceColumns, type Question, type PageNumberPlacement, type SavedTest, type TestType } from '../lib/types';
+  import { displayMathRules, generateTypst, generatePreamble, generateAnswerKeyPage, hasMcqAnswers, pointsTotalPreview, questionLabels, sortQuestions, usesDefaultAnswerSpaceFill, EQUATION_OVERFLOW_SELECTOR, MCQ_POSITION_SELECTOR, type EquationOverflow, type EquationScope, type McqPosition } from '../lib/typst/template';
   import { queryValues } from '../lib/typst/compiler';
   import { appState } from '../lib/app-state.svelte';
   import { fuzzyScoreMultiLower, narrativeIndex, narrativeSearchText, questionSearchText } from '../lib/search-index';
@@ -493,6 +493,9 @@
   let pointsTotalPreviewText = $derived(pointsTotalPreview(config, selectedTotal));
   let selectedBonusTotal = $derived(selectedQuestions.filter((q) => isBonusQuestion(q.id)).reduce((sum, q) => sum + questionPointValue(q), 0));
   let typstSource      = $derived(generateTypst(config, selectedQuestions, testNarratives));
+  let equationPreviewSource = $derived(config.pageColumns === 2 || (config.showAnswerKey && config.answerKeyColumns === 2)
+    ? generateTypst(config, selectedQuestions, testNarratives, { checkEquationOverflow: true }) : undefined);
+  let equationLabels = $derived(questionLabels(selectedQuestions, config, testNarratives));
   let testOnlySource   = $derived(generateTypst({ ...config, showAnswerKey: false }, selectedQuestions, testNarratives));
   let answerKeySource  = $derived(generateAnswerKeyPage(config, selectedQuestions, testNarratives));
   let combinedSource   = $derived(generateTypst({ ...config, showAnswerKey: true }, selectedQuestions, testNarratives));
@@ -818,6 +821,56 @@
     if (value === 'test') delete overrides[questionId];
     else overrides[questionId] = value === 'auto' ? 'auto' : Number(value) as McqChoiceColumns;
     config.mcqChoiceColumnOverrides = Object.keys(overrides).length ? overrides : undefined;
+  }
+
+  const equationFixes: { mode: EquationLayout; label: string }[] = [
+    { mode: 'reclaim-indent', label: 'Reclaim equation indent' },
+    { mode: 'shrink', label: 'Shrink to fit' },
+    { mode: 'full-width', label: 'Full width' },
+  ];
+  const equationOverrideKey = {
+    question: 'equationLayoutOverrides',
+    solution: 'solutionEquationLayoutOverrides',
+  } as const;
+  let equationIndentEnabled = $derived(config.customPreamble === undefined
+    ? config.flushLeftMath !== false : config.customPreamble.includes(displayMathRules({})));
+
+  function equationNotices(values: unknown[]) {
+    const notices = new Map<string, EquationOverflow & { overflow: boolean; mode?: EquationLayout }>();
+    function add(id: string, scope: EquationScope, overflow: boolean) {
+      if (!equationLabels.has(id)) return;
+      if (scope === 'question' ? config.pageColumns !== 2 : !config.showAnswerKey || config.answerKeyColumns !== 2) return;
+      const key = scope + id;
+      const mode = config[equationOverrideKey[scope]]?.[id];
+      notices.set(key, { id, scope, overflow: overflow || !!notices.get(key)?.overflow, mode });
+    }
+    for (const value of values) {
+      if (!value || typeof value !== 'object') continue;
+      const { id, scope } = value as Partial<EquationOverflow>;
+      if (typeof id === 'string' && (scope === 'question' || scope === 'solution')) add(id, scope, true);
+    }
+    for (const scope of ['question', 'solution'] as const) {
+      for (const id of Object.keys(config[equationOverrideKey[scope]] ?? {})) add(id, scope, false);
+    }
+    return [...notices.values()].sort((a, b) => a.scope === b.scope
+      ? selectedQuestionIndexes.get(a.id)! - selectedQuestionIndexes.get(b.id)!
+      : a.scope === 'question' ? -1 : 1);
+  }
+
+  function setEquationLayout(event: MouseEvent, { id, scope }: EquationOverflow, mode?: EquationLayout) {
+    if (testEditor.transitioning || !equationLabels.has(id)) return;
+    (event.currentTarget as HTMLButtonElement).closest('details')?.querySelector('summary')?.focus();
+    const key = equationOverrideKey[scope];
+    const { [id]: _, ...rest } = config[key] ?? {};
+    const overrides = mode ? { ...rest, [id]: mode } : rest;
+    config[key] = Object.keys(overrides).length ? overrides : undefined;
+    testEditor.checkpoint();
+  }
+
+  function editOverflowingEquation({ id, scope }: EquationOverflow) {
+    const question = questionsById.get(id);
+    const label = equationLabels.get(id);
+    if (question && label) testQuestionEditor.start(question, label, scope);
   }
 
   /** Scramble the question order; a generated section's lettered questions stay together. */
@@ -1898,6 +1951,9 @@ ${body}`;
     <Preview
       {active}
       source={typstSource}
+      previewSource={equationPreviewSource}
+      previewSelector={equationPreviewSource?.includes(EQUATION_OVERFLOW_SELECTOR) ? EQUATION_OVERFLOW_SELECTOR : undefined}
+      previewNotices={equationLayoutNotices}
       {testOnlySource}
       {answerKeySource}
       {combinedSource}
@@ -1916,6 +1972,46 @@ ${body}`;
     />
     {/if}
   </div>
+
+  {#snippet equationLayoutNotices(values: unknown[], ready: boolean)}
+    {@const notices = equationNotices(values)}
+    {#if notices.length}
+      <section class="equation-notices" aria-label="Equation layout" aria-busy={!ready}>
+        {#each notices as notice (notice.scope + notice.id)}
+          {@const target = notice.scope === 'solution' ? 'Solution' : 'Question'}
+          <details open class:overflowing={ready && notice.overflow}>
+            <summary>
+              <strong>{target} {equationLabels.get(notice.id)}</strong>
+              <span role="status">
+                {#if !ready}· Checking equation layout…
+                {:else if notice.overflow}· Display equation exceeds the available width
+                {:else if notice.mode}· {equationFixes.find(fix => fix.mode === notice.mode)?.label} applied
+                {/if}
+              </span>
+            </summary>
+            <div class="equation-actions">
+              {#each equationFixes as fix (fix.mode)}
+                {#if fix.mode !== 'reclaim-indent' || equationIndentEnabled || notice.mode === fix.mode}
+                  <button class="ghost tiny" aria-pressed={notice.mode === fix.mode} disabled={!ready || testEditor.transitioning}
+                    title={fix.mode === 'shrink' ? 'Shrink overflowing equations to at least 90% of their original size' : undefined}
+                    onclick={event => setEquationLayout(event, notice, fix.mode)}>{fix.label}</button>
+                {/if}
+              {/each}
+              {#if notice.overflow}
+                <button class="ghost tiny" disabled={!ready || testEditor.transitioning} onclick={() => editOverflowingEquation(notice)}>Add a line break in Editor</button>
+              {/if}
+              {#if notice.mode}
+                <button class="ghost tiny" disabled={!ready || testEditor.transitioning} onclick={event => setEquationLayout(event, notice)}>Reset</button>
+              {/if}
+            </div>
+            {#if ready && notice.overflow && notice.mode === 'shrink'}
+              <p>The equation needs more room at 90% size.</p>
+            {/if}
+          </details>
+        {/each}
+      </section>
+    {/if}
+  {/snippet}
 
   <!-- Resize only; visibility is controlled by the toolbar. -->
   {#if pickerVisible}
@@ -3974,6 +4070,20 @@ ${body}`;
   }
 
   /* ── Preview Panel (Right) ────────────────────────────────────– */
+  .equation-notices {
+    flex-shrink: 0;
+    max-height: 30%;
+    overflow: auto;
+    padding: .35rem .75rem;
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+  }
+  .equation-notices details { padding: .2rem 0; }
+  .equation-notices summary { cursor: pointer; }
+  .equation-notices .overflowing summary { color: var(--danger); }
+  .equation-notices p { margin: .25rem 0 .25rem .8rem; }
+  .equation-actions { display: flex; flex-wrap: wrap; gap: .35rem; margin: .3rem 0 .15rem .8rem; }
+  .equation-actions [aria-pressed="true"] { border-color: var(--primary); color: var(--primary); }
   .preview-panel {
     flex: 1;
     display: flex;

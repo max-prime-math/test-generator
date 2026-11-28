@@ -42,6 +42,28 @@ async function query(source: string, selector: string): Promise<unknown[]> {
   });
 }
 
+async function svgWithValues(source: string, selector: string) {
+  const compiler = await $typst.getCompiler();
+  const mainFilePath = '/tmp/tg-preview.typ';
+  compiler.addSource(mainFilePath, source);
+  try {
+    const result = await compiler.runWithWorld({ mainFilePath }, async (world) => {
+      try {
+        const { result: vectorData } = await world.vector({ diagnostics: 'none' });
+        if (!vectorData) throw new Error('Compiler produced no output.');
+        const values = await world.query<unknown[]>({ selector, field: 'value' });
+        return { vectorData, values };
+      } catch (error) {
+        return { error };
+      }
+    });
+    if ('error' in result) throw result.error;
+    return { svg: await $typst.svg({ vectorData: result.vectorData }), values: result.values };
+  } finally {
+    compiler.unmapShadow(mainFilePath);
+  }
+}
+
 async function handle(job: CompilerRequest): Promise<void> {
   const response: CompilerResponse = { id: job.id };
   try {
@@ -51,6 +73,7 @@ async function handle(job: CompilerRequest): Promise<void> {
       for (const image of job.document.images) await $typst.mapShadow(image.path, image.bytes);
       if (job.kind === 'pdf') response.bytes = await $typst.pdf({ mainContent: job.document.source });
       else if (job.kind === 'query') response.values = await query(job.document.source, job.selector!);
+      else if (job.selector) Object.assign(response, await svgWithValues(job.document.source, job.selector));
       else response.svg = await $typst.svg({ mainContent: job.document.source });
     }
   } catch (error) {

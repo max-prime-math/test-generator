@@ -4,7 +4,7 @@
   Default zoom mode is "fit to width" — scales dynamically with the container.
 -->
 <script lang="ts">
-  import { onDestroy, tick } from 'svelte';
+  import { onDestroy, tick, type Snippet } from 'svelte';
   import { imageStore } from '../lib/image-store.svelte';
   import { cancelPreview, compileSvg, compile, ensureInitialized, previewConsumer } from '../lib/typst/compiler';
   import { scanImageRefs } from '../lib/typst/image-shadow';
@@ -65,6 +65,9 @@
 
   interface Props {
     source: string;
+    previewSource?: string;
+    previewSelector?: string;
+    previewNotices?: Snippet<[unknown[], boolean]>;
     active?: boolean;
     testOnlySource?: string;
     answerKeySource?: string | null;
@@ -88,6 +91,9 @@
 
   let {
     source,
+    previewSource,
+    previewSelector,
+    previewNotices,
     active = true,
     testOnlySource,
     answerKeySource = null,
@@ -110,6 +116,8 @@
   // Kept separate from compile-in-progress so the $effect never reads state
   // variables as dependencies (avoids infinite re-run loops).
   let svgResult  = $state<string | null>(null);
+  let previewValues = $state<unknown[]>([]);
+  let renderedSource = $state<string | null>(null);
   let previewPaused = $state(false);
   let errorMsg   = $state<string | null>(null);
   let compilerUnavailable = $state(false);
@@ -154,10 +162,10 @@
 
   let effectiveSource = $derived.by(() => {
     if (printPreview) {
-      return `#set page(fill: rgb("ffffff"))\n#set text(fill: rgb("000000"))\n${source}`;
+      return `#set page(fill: rgb("ffffff"))\n#set text(fill: rgb("000000"))\n${previewSource ?? source}`;
     }
     const colors = getThemeColors(currentTheme, prefersDark);
-    return `#set page(fill: rgb("${colors.bgTypst}"))\n#set text(fill: rgb("${colors.textTypst}"))\n${source}`;
+    return `#set page(fill: rgb("${colors.bgTypst}"))\n#set text(fill: rgb("${colors.textTypst}"))\n${previewSource ?? source}`;
   });
   let imageRevision = $derived(imageStore.revisionOf(scanImageRefs(effectiveSource)));
 
@@ -299,6 +307,7 @@
   $effect(() => {
     if (!active || previewPaused) return;
     const src = effectiveSource;
+    const selector = previewSelector;
     // Unrelated image uploads should not recompile the entire test.
     imageRevision;
     const pp = printPreview;
@@ -309,7 +318,7 @@
     const done = perf.start('Build: edit to preview');
 
     const timer = setTimeout(async () => {
-      const result = await compileSvg(src, { consumer: previewConsumerId });
+      const result = await compileSvg(src, { consumer: previewConsumerId, selector });
       if (cancelled || result.cancelled) return;
       compiling = false;
       compilerUnavailable = !!result.compilerUnavailable;
@@ -318,6 +327,8 @@
         const bgColor = pp ? '#ffffff' : colors.bg;
         const darkMode = pp ? false : dark;
         svgResult = injectPageBreaks(result.svg, src, bgColor, darkMode);
+        previewValues = result.values ?? [];
+        renderedSource = src;
         errorMsg = null;
         requestAnimationFrame(() => { if (!cancelled) done(); });
       } else {
@@ -856,6 +867,9 @@
           <summary>Preview could not update. Showing the last successful version.</summary>
           <pre class="error-msg">{errorMsg}</pre>
         </details>
+      {/if}
+      {#if !errorMsg}
+        {@render previewNotices?.(previewValues, active && !compiling && renderedSource === effectiveSource)}
       {/if}
       <div class="svg-scroll" class:stale={compiling || !!errorMsg} aria-busy={compiling} bind:this={scrollEl}>
         <div class="svg-page" style="zoom: {effectiveZoom}">

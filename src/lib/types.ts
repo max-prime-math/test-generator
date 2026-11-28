@@ -393,6 +393,9 @@ export interface TestConfig {
   mcqChoiceColumns?: McqChoiceColumns;
   /** Target for a single question, keyed by its ID in this test. */
   mcqChoiceColumnOverrides?: Record<string, McqChoiceColumns | 'auto'>;
+  /** Test-only fixes for display equations in a two-column layout. */
+  equationLayoutOverrides?: Record<string, EquationLayout>;
+  solutionEquationLayoutOverrides?: Record<string, EquationLayout>;
   pageBreakAfter: Record<string, AfterQuestionLayout>; // Per-question layout controls emitted after the question body
   /** Bundled default document font. Missing keeps the legacy New Computer Modern default. */
   documentFont?: string;
@@ -430,6 +433,7 @@ export interface TestConfig {
 
 export type PageNumberPlacement = 'none' | 'inside' | 'centre' | 'outside';
 export type McqChoiceColumns = 1 | 2 | 3 | 4 | 5;
+export type EquationLayout = 'reclaim-indent' | 'shrink' | 'full-width';
 
 export function defaultTestConfig(title = '', options: { paper?: string } = {}): TestConfig {
   return {

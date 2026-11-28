@@ -8,8 +8,8 @@ export { parseTypstError, findDelimiterIssues } from './diagnostics';
 
 export interface CompileResult { pdfUrl?: string; error?: string }
 /** `cancelled` means a newer request from the same consumer replaced this one before it compiled. */
-export interface SvgResult { svg?: string; error?: string; cancelled?: boolean; compilerUnavailable?: boolean }
-export interface PreviewOptions { consumer?: string; images?: readonly PreviewImage[]; priority?: 'interactive' }
+export interface SvgResult { svg?: string; values?: unknown[]; error?: string; cancelled?: boolean; compilerUnavailable?: boolean }
+export interface PreviewOptions { consumer?: string; images?: readonly PreviewImage[]; priority?: 'interactive'; selector?: string }
 
 let worker: Worker | undefined;
 let sequence = 0;
@@ -81,7 +81,7 @@ function schedule(kind: CompilerRequest['kind'], source?: string, consumer?: str
     if (consumer) cancelQueued(consumer);
     const waiter: Waiter = { consumer, priority, resolve, reject };
     // Identical queued or running work is shared rather than compiled twice.
-    const same = kind === 'svg' ? [running, ...queue].find(job => job?.kind === kind && job.source === source && job.images === images) : undefined;
+    const same = kind === 'svg' ? [running, ...queue].find(job => job?.kind === kind && job.source === source && job.images === images && job.selector === selector) : undefined;
     if (same) same.waiters.push(waiter);
     else queue.push({ kind, source, selector, images, waiters: [waiter] });
     perf.gauge('Preview queue length', queue.length);
@@ -180,7 +180,7 @@ export async function compileMultiple(sources: string[]): Promise<{ name: string
 
 // Image-free previews can be reused without maintaining a second image-version
 // index. Image previews always reread assets so replacements cannot go stale.
-const svgCache = new Map<string, string>();
+const svgCache = new Map<string, { svg: string; values?: unknown[] }>();
 let cacheCharacters = 0;
 const MAX_CACHE_CHARACTERS = 4_000_000;
 
@@ -190,29 +190,31 @@ export function previewConsumer(name: string): string { return `${name}#${++cons
 
 export async function compileSvg(source: string, options: PreviewOptions = {}): Promise<SvgResult> {
   const cacheable = scanImageRefs(source).length === 0;
-  const cached = cacheable ? svgCache.get(source) : undefined;
+  const key = options.selector ? options.selector + '\0' + source : source;
+  const cached = cacheable ? svgCache.get(key) : undefined;
   if (cached) {
     if (options.consumer) cancelQueued(options.consumer);
-    svgCache.delete(source);
-    svgCache.set(source, cached);
+    svgCache.delete(key);
+    svgCache.set(key, cached);
     perf.count('Preview: cache hits');
-    return { svg: cached };
+    return cached;
   }
   try {
-    const response = await schedule('svg', source, options.consumer, undefined, options.images, options.priority);
+    const response = await schedule('svg', source, options.consumer, options.selector, options.images, options.priority);
     if (!response) return { cancelled: true };
     if (!response.svg) return { error: 'Compiler produced no output.' };
     const svg = themePreviewImages(themePreviewStrokes(response.svg, source), source);
-    if (cacheable && !svgCache.has(source) && source.length + svg.length <= MAX_CACHE_CHARACTERS) {
-      svgCache.set(source, svg);
-      cacheCharacters += source.length + svg.length;
+    const result = { svg, values: response.values };
+    if (cacheable && !svgCache.has(key) && key.length + svg.length <= MAX_CACHE_CHARACTERS) {
+      svgCache.set(key, result);
+      cacheCharacters += key.length + svg.length;
       while (svgCache.size > 24 || cacheCharacters > MAX_CACHE_CHARACTERS) {
         const oldest = svgCache.keys().next().value!;
-        cacheCharacters -= oldest.length + svgCache.get(oldest)!.length;
+        cacheCharacters -= oldest.length + svgCache.get(oldest)!.svg.length;
         svgCache.delete(oldest);
       }
     }
-    return { svg };
+    return result;
   } catch (error) {
     return { error: formatError(error), compilerUnavailable: error instanceof CompilerUnavailable };
   }

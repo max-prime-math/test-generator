@@ -5,9 +5,11 @@
   import { imageMarkup } from '../../lib/editor/image-references';
   import InsertImageModal from '../InsertImageModal.svelte';
   import EditorTextarea from './EditorTextarea.svelte';
-  let { value = $bindable(''), label, rows = 7, context = label, imageBankId }: { value?: string; label: string; rows?: number; context?: string; imageBankId?: string } = $props();
+  let { value = $bindable(''), label, rows = 7, context = label, imageBankId, focusOnMount = label === 'Question' || label === 'Narrative' }: {
+    value?: string; label: string; rows?: number; context?: string; imageBankId?: string; focusOnMount?: boolean;
+  } = $props();
   let textarea = $state<HTMLTextAreaElement>();
-  onMount(() => { if (label === 'Question' || label === 'Narrative') textarea?.focus(); });
+  onMount(() => { if (focusOnMount) textarea?.focus(); });
   let graphOpen = $state(false);
   let imageOpen = $state(false);
   function insert(markup: string) {

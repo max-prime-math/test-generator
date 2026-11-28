@@ -246,7 +246,7 @@
   {/if}
   {@const draft = testEdit?.draft ?? current}
   {#if draft}
-    {#key draft.id}<QuestionForm {draft} selectBank={!testEdit} newForTest={Boolean(testEdit?.newQuestion)} />{/key}
+    {#key draft.id}<QuestionForm {draft} selectBank={!testEdit} newForTest={Boolean(testEdit?.newQuestion)} lineBreakTarget={testEdit?.lineBreakTarget} />{/key}
   {:else}
     <div class="empty">
       <h3>Open or create a question</h3>

@@ -27,7 +27,8 @@ export interface TestQuestionEdit {
   testName: string;
   questionId: string;
   /** The question's number in the test, for the heading. */
-  number: number;
+  number: number | string;
+  lineBreakTarget?: 'question' | 'solution';
   /** `draft.original` is the test's copy as it was when editing began. */
   draft: EditorDraft;
   origin: QuestionOrigin | null;
@@ -106,9 +107,9 @@ class TestQuestionEditor {
   }
 
   /** Open a question from the test open in Build. */
-  start(question: Question, number: number) {
+  start(question: Question, number: number | string, lineBreakTarget?: TestQuestionEdit['lineBreakTarget']) {
     if (!this.canStart()) return;
-    this.open({ testId: testEditor.testId, testName: this.testName(), questionId: question.id, number, draft: editDraft(question), origin: questionOrigin(question.id) });
+    this.open({ testId: testEditor.testId, testName: this.testName(), questionId: question.id, number, lineBreakTarget, draft: editDraft(question), origin: questionOrigin(question.id) });
   }
 
   startNew(): boolean {

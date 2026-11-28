@@ -309,7 +309,111 @@ try {
   assert.equal(await page.$eval(replacementChoices, select => select.value), '2', 'replacement keeps the test layout for its position');
   assert.equal(await page.$eval(secondChoices, select => select.value), 'test');
 
-  console.log('Page layout passed: question grouping, flexible and fixed answer space, preview and PDF, persistence, MCQ controls, and column flow.');
+  const equations = {
+    near: `$ x + x + x + ${Array(7).fill('x^2').join(' + ')} = 0 $`,
+    moderate: `$ ${Array(10).fill('x^2').join(' + ')} = 0 $`,
+    wide: `$ ${Array(14).fill('x^2').join(' + ')} = 0 $`,
+  };
+  const equationLayouts = await page.evaluate(async equations => {
+    const { defaultTestConfig } = await import('/src/lib/types.ts');
+    const { EQUATION_OVERFLOW_SELECTOR, generateTypst, generateAnswerKeyPage, generateVersionedAnswerKeyPage } = await import('/src/lib/typst/template.ts');
+    const { compile, compileSvg, queryValues } = await import('/src/lib/typst/compiler.ts');
+    const marker = id => `#layout(size => [#metadata((id: "${id}", width: size.width / 1pt, page: here().page(), y: here().position().y / 1pt))<equation-region>])`;
+    const question = (id, stem, solution = '$ x = 0 $') => ({
+      id, body: `${marker(id + '-question')}Solve.\n\n${stem}`, solution: `${marker(id + '-solution')}Working.\n\n${solution}`,
+      points: 1, tags: [], createdAt: 1,
+    });
+    const questions = [
+      question('near', equations.near), question('wide', equations.wide, equations.wide), question('moderate', equations.moderate),
+    ];
+    const config = {
+      ...defaultTestConfig(), pageColumns: 2, answerKeyColumns: 2, showAnswerKey: true, columnRule: true,
+      answerSpace: 0, keepQuestionsTogether: true, keepSolutionsTogether: true,
+    };
+    const options = { selector: EQUATION_OVERFLOW_SELECTOR };
+    const readOverflow = async config => {
+      const source = generateTypst(config, questions, [], { checkEquationOverflow: true });
+      const { error, values } = await compileSvg(source, options);
+      if (error) throw new Error(error);
+      return values.map(({ id, scope }) => `${scope}:${id}`).sort();
+    };
+    const baseline = await readOverflow(config);
+    const fixed = {
+      ...config, equationLayoutOverrides: { near: 'reclaim-indent', wide: 'full-width', moderate: 'shrink' },
+      solutionEquationLayoutOverrides: { wide: 'full-width' },
+    };
+    const fixedOverflow = await readOverflow(fixed);
+    const tooWideToShrink = await readOverflow({
+      ...fixed, equationLayoutOverrides: { ...fixed.equationLayoutOverrides, wide: 'shrink' },
+      solutionEquationLayoutOverrides: { wide: 'shrink' },
+    });
+    const combined = generateTypst(fixed, questions);
+    const regions = await queryValues(combined, '<equation-region>');
+    const previewRegions = await queryValues(
+      generateTypst(fixed, questions, [], { checkEquationOverflow: true }), '<equation-region>',
+    );
+    for (const source of [
+      combined, generateAnswerKeyPage(fixed, questions), generateVersionedAnswerKeyPage([{ label: 'A', config: fixed }], questions),
+    ]) {
+      const { error, pdfUrl } = await compile(source);
+      if (error) throw new Error(error);
+      if (!pdfUrl) throw new Error('Equation layout did not produce a PDF');
+      URL.revokeObjectURL(pdfUrl);
+    }
+    return { baseline, fixedOverflow, tooWideToShrink, regions, previewRegions };
+  }, equations);
+  assert.deepEqual(equationLayouts.baseline, ['question:moderate', 'question:near', 'question:wide', 'solution:wide']);
+  assert.deepEqual(equationLayouts.fixedOverflow, [], 'the three fixes clear the warnings when they fit');
+  assert.deepEqual(equationLayouts.tooWideToShrink, ['question:wide', 'solution:wide'], 'shrink keeps the warning when 90% is too small');
+  assert.deepEqual(equationLayouts.previewRegions, equationLayouts.regions, 'fixed items print in the same positions as preview');
+  const regions = Object.fromEntries(equationLayouts.regions.map(({ id, ...rest }) => [id, rest]));
+  for (const scope of ['question', 'solution']) {
+    const [before, wide, after] = ['near', 'wide', 'moderate'].map(id => regions[`${id}-${scope}`]);
+    assert.ok(wide.width > before.width * 1.8 && wide.width > after.width * 1.8, `${scope} uses both columns where requested`);
+    assert.equal(wide.page, before.page);
+    assert.equal(after.page, wide.page);
+    assert.ok(before.y < wide.y && wide.y < after.y, `${scope} keeps the order around a full-width item`);
+  }
+
+  await page.evaluate(async equations => {
+    const { testEditor } = await import('/src/lib/test-editor.svelte.ts');
+    const question = { id: 'equation-warning', body: equations.moderate, solution: equations.wide, points: 1, tags: [], createdAt: 1 };
+    Object.assign(testEditor.config, {
+      selectedIds: [], ownQuestions: [], orientation: 'portrait', pageColumns: 2, answerKeyColumns: 2,
+      showAnswerKey: true, answerSpaceFill: false, answerSpace: 0,
+    });
+    testEditor.addQuestions([question.id], [question]);
+  }, equations);
+  const noticeButton = (scope, text) =>
+    `::-p-xpath(//section[@aria-label="Equation layout"]//details[summary/strong="${scope} 1"]//button[normalize-space()="${text}" and not(@disabled)])`;
+  await page.waitForSelector(noticeButton('Question', 'Shrink to fit'), { visible: true });
+  await page.focus(noticeButton('Question', 'Shrink to fit'));
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelector('.equation-notices')?.textContent.includes('Shrink to fit applied'));
+  await page.click('button[aria-label="Undo"]');
+  await page.waitForSelector(noticeButton('Question', 'Add a line break in Editor'), { visible: true });
+  await page.click('button[aria-label="Redo"]');
+  await page.waitForFunction(() => document.querySelector('.equation-notices')?.textContent.includes('Shrink to fit applied'));
+  await page.click(noticeButton('Solution', 'Full width'));
+  await page.waitForFunction(() => document.querySelector('.equation-notices')?.textContent.includes('Full width applied'));
+  await page.reload({ waitUntil: 'networkidle0' });
+  await page.waitForFunction(() => document.querySelector('.equation-notices')?.textContent.includes('Full width applied'));
+  await page.click(noticeButton('Solution', 'Reset'));
+  await page.waitForSelector(noticeButton('Solution', 'Add a line break in Editor'), { visible: true });
+  await page.click(noticeButton('Solution', 'Add a line break in Editor'));
+  const solutionField = 'textarea[aria-label="Solution"]';
+  await page.waitForSelector(solutionField, { visible: true });
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Solution');
+  assert.match(await page.$eval('.equation-hint', hint => hint.textContent), /followed by a newline/);
+  await page.$eval(solutionField, field => field.select());
+  const splitEquation = equations.wide.replace(/((?:x\^2 \+ ){6}x\^2) \+ /, '$1 \\\n + ');
+  await page.keyboard.sendCharacter(splitEquation);
+  await page.click('::-p-text(Save for this test)');
+  await page.waitForFunction(() => {
+    const notices = document.querySelector('.equation-notices[aria-busy="false"]');
+    return notices?.textContent.includes('Shrink to fit applied') && !notices.textContent.includes('Solution 1');
+  });
+  console.log('Page layout passed: column flow, question grouping, answer space, MCQ controls, equation warnings and fixes in preview and PDF, and persistence.');
 } finally {
   await browser?.close();
   await server.close();
