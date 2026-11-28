@@ -12,6 +12,24 @@ try {
   await page.evaluateOnNewDocument(() => localStorage.setItem('tg-tutorial-done-v1', '1'));
   await page.goto(`${server.resolvedUrls.local[0]}#/build`, { waitUntil: 'networkidle0' });
 
+  const advancedSummary = '::-p-text(Advanced formatting)';
+  const customPreamble = '#t-custom-preamble';
+  const editPreamble = '#t-custom-preamble-enable';
+  await page.waitForSelector(advancedSummary, { visible: true });
+  assert.equal(await page.$eval(advancedSummary, summary => summary.parentElement.open), false, 'advanced settings start collapsed');
+  await page.focus(advancedSummary);
+  await page.keyboard.press('Enter');
+  await page.waitForSelector(editPreamble, { visible: true });
+  await page.click(editPreamble);
+  await page.waitForFunction(selector => document.activeElement?.matches(selector), {}, customPreamble);
+  assert.match(await page.$eval(advancedSummary, summary => summary.textContent), /Custom Typst/);
+  await page.click('::-p-xpath(//button[@title="Discard the custom preamble and restore automatic settings"])');
+  await page.waitForFunction(selector => document.activeElement?.matches(selector), {}, editPreamble);
+  await page.click('::-p-text(Hide settings)');
+  await page.click('::-p-text(Show settings)');
+  await page.waitForSelector(editPreamble, { visible: true });
+  await page.click(advancedSummary);
+
   assert.equal(await page.$eval('#t-page-columns', (select) => select.value), '1');
   assert.equal(await page.$eval('#t-mcq-choice-columns', (select) => select.value), 'auto');
   await page.select('#t-mcq-choice-columns', '3');

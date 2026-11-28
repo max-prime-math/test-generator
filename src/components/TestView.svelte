@@ -1082,6 +1082,7 @@ ${body}`;
 
   let settingsPanelWidth = $state(300);
   let settingsVisible    = $state(true);
+  let settingsSections = $state({ advanced: false, questions: true, header: true, answerKey: true, scoring: false });
   let pickerPanelWidth   = $state(320);
   let pickerVisible      = $state(true);
   let pickerExpanded = $state(false);
@@ -1200,8 +1201,6 @@ ${body}`;
   }
 
   // Input refs for number controls
-  let spaceInput: HTMLInputElement;
-  let marginInput: HTMLInputElement;
   let randomInput: HTMLInputElement;
 
   function hasOverride(id: string): boolean {
@@ -1271,12 +1270,19 @@ ${body}`;
   // ── Custom preamble ───────────────────────────────────────────────────
   const customPreambleActive = $derived(config.customPreamble !== undefined);
 
-  function enableCustomPreamble() {
+  async function enableCustomPreamble() {
     config.customPreamble = generatePreamble(config);
+    await tick();
+    const preamble = document.querySelector<HTMLTextAreaElement>('#t-custom-preamble');
+    preamble?.focus();
+    preamble?.setSelectionRange(0, 0);
+    if (preamble) preamble.scrollTop = 0;
   }
 
-  function disableCustomPreamble() {
+  async function disableCustomPreamble() {
     config.customPreamble = undefined;
+    await tick();
+    document.getElementById('t-custom-preamble-enable')?.focus();
   }
 
   // Recovery is synchronous; named tests are committed through the library
@@ -1488,7 +1494,7 @@ ${body}`;
         {savedPanelVisible ? '← Back to editor' : '▦ Saved Tests'}
       </button>
       {#if !savedPanelVisible}
-      <button class="ghost small" aria-expanded={settingsVisible} onclick={() => (settingsVisible = !settingsVisible)}>
+      <button class="ghost small" aria-expanded={settingsVisible} aria-controls={settingsVisible ? 'build-settings' : undefined} onclick={() => (settingsVisible = !settingsVisible)}>
         {settingsVisible ? 'Hide settings' : 'Show settings'}
       </button>
       <button class="ghost small" aria-expanded={pickerVisible} onclick={togglePickerVisible}>
@@ -1680,160 +1686,87 @@ ${body}`;
     <div class="view">
       <!-- LEFT PANE: Test Settings (Hideable) -->
   {#if settingsVisible}
-    <div class="settings-panel" style="width: {settingsPanelWidth}px">
+    <aside id="build-settings" class="settings-panel" aria-label="Test formatting settings" style="width: {settingsPanelWidth}px">
       <div class="settings-content">
-
-      <!-- Test Info Section -->
-      <section class="settings-section">
-        <h2 class="section-header">Test Info</h2>
-        <div class="section-body">
-          <div class="field">
-            <label for="t-title">Title</label>
-            <input id="t-title" type="text" bind:value={config.title} />
-          </div>
-          <div class="field">
-            <label for="t-subtitle">Test name <span class="field-hint">(optional)</span></label>
-            <input id="t-subtitle" type="text" placeholder="Test 2" bind:value={config.subtitle} />
-          </div>
-          <div class="field">
-            <label for="t-instr">Instructions</label>
-            <input id="t-instr" type="text" bind:value={config.instructions} />
-          </div>
-          <label class="checkbox-row">
-            <input type="checkbox" bind:checked={config.showDate} />
-            Include date line
-          </label>
-          {#if config.showDate}
-            <div class="field">
-              <label for="t-date">Date</label>
-              <input id="t-date" type="text" bind:value={config.date} />
-            </div>
-          {/if}
-        </div>
-      </section>
-
-      <!-- Output Section -->
-      <section class="settings-section">
-        <h2 class="section-header">Output</h2>
-        <div class="section-body">
-          <div class="field">
-            <label for="t-space">Answer space <span class="field-hint">(cm)</span></label>
-            <div class="number-input-wrap">
-              <input id="t-space" type="number" min="0" max="20" step="0.5" bind:value={config.answerSpace} bind:this={spaceInput} disabled={config.answerSpaceFill} />
-              <div class="number-buttons">
-                <button class="num-adjust" onclick={() => adjustNumberInput(spaceInput, 1)} title="Increase" disabled={config.answerSpaceFill}>+</button>
-                <button class="num-adjust" onclick={() => adjustNumberInput(spaceInput, -1)} title="Decrease" disabled={config.answerSpaceFill}>−</button>
+        <section class="settings-card page-setup" aria-labelledby="page-setup-heading">
+          <h2 id="page-setup-heading" class="settings-heading">Page setup</h2>
+          <div class="settings-fields">
+            <div class="field-pair">
+              <div class="field">
+                <label for="t-paper">Paper</label>
+                <select id="t-paper" bind:value={config.paper}>
+                  <option value="us-letter">US Letter</option>
+                  <option value="us-legal">US Legal</option>
+                  <option value="us-ledger">US Ledger / Tabloid</option>
+                  <option value="a3">A3</option>
+                  <option value="a4">A4</option>
+                  <option value="a5">A5</option>
+                  <option value="b4">B4</option>
+                  <option value="b5">B5</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="t-orientation">Orientation</label>
+                <select id="t-orientation" value={config.orientation ?? 'portrait'} onchange={(e) => (config.orientation = e.currentTarget.value === 'landscape' ? 'landscape' : 'portrait')}>
+                  <option value="portrait">Portrait</option>
+                  <option value="landscape">Landscape</option>
+                </select>
               </div>
             </div>
-          </div>
-          <label class="checkbox-row" title="Share remaining space on each page or column among questions using the default answer space">
-            <input id="t-answer-space-fill" type="checkbox" checked={config.answerSpaceFill ?? false}
-              onchange={(e) => (config.answerSpaceFill = e.currentTarget.checked || undefined)} />
-            Fill remaining space
-          </label>
-          <div class="field" title="Number of the first question, for a test that continues another (Kuta's Change Start Number)">
-            <label for="t-start">First question number</label>
-            <input id="t-start" type="number" min="1" max="999" step="1" value={config.startNumber ?? 1}
-              onchange={(e) => { const n = Math.max(1, Math.round(Number(e.currentTarget.value) || 1)); config.startNumber = n === 1 ? undefined : n; }} />
-          </div>
-          <label class="checkbox-row">
-            <input type="checkbox" bind:checked={config.mcqFirst} />
-            MCQs first
-          </label>
-          <label class="checkbox-row" title="A box left of each multiple-choice question for the student to write their letter">
-            <input type="checkbox" checked={config.mcqAnswerBoxes ?? false} onchange={(e) => (config.mcqAnswerBoxes = e.currentTarget.checked)} />
-            MCQ answer boxes
-          </label>
-          <label class="checkbox-row" title="Align display equations to the left, with a smaller indent in narrow columns">
-            <input type="checkbox" checked={config.flushLeftMath !== false} onchange={(e) => (config.flushLeftMath = e.currentTarget.checked)} />
-            Flush-left display math
-          </label>
-          <label class="checkbox-row">
-            <input type="checkbox" bind:checked={config.showPoints} />
-            Show point values
-          </label>
-          {#if config.showPoints}
-            <label class="checkbox-row indented">
-              <input type="checkbox" bind:checked={config.pointsBold} />
-              Bold point values
-            </label>
-          {/if}
-          <label class="checkbox-row">
-            <input type="checkbox" bind:checked={config.showPointsTotal} />
-            Show points total
-          </label>
-          {#if config.showPointsTotal}
-            <div class="field indented">
-              <label for="t-total-where">Place it</label>
-              <select id="t-total-where" bind:value={config.pointsTotalPlacement}>
-                <option value="header">On the title line</option>
-                <option value="instructions">Under the instructions</option>
-                <option value="end">At the end of the test</option>
+            <div class="field-pair">
+              <div class="field">
+                <label for="t-page-columns">Test columns</label>
+                <select id="t-page-columns" value={config.pageColumns ?? 1} onchange={(e) => {
+                  config.pageColumns = Number(e.currentTarget.value) === 2 ? 2 : 1;
+                  if (config.pageColumns === 1) config.columnRule = false;
+                }}>
+                  <option value={1}>One column</option>
+                  <option value={2}>Two columns</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="t-margin">Margins <span class="field-hint">(in)</span></label>
+                <input id="t-margin" type="number" min="0.5" max="2" step="0.25" bind:value={config.marginIn} />
+              </div>
+            </div>
+            {#if (config.pageColumns ?? 1) === 2}
+              <label class="checkbox-row">
+                <input type="checkbox" aria-label="Vertical rule between test columns" checked={config.columnRule ?? false} onchange={(e) => (config.columnRule = e.currentTarget.checked)} />
+                Vertical rule between columns
+              </label>
+            {/if}
+            <div class="field field-inline">
+              <label for="t-page-numbers">Page numbers</label>
+              <select id="t-page-numbers" value={config.pageNumbers ?? 'none'} onchange={(e) => (config.pageNumbers = e.currentTarget.value as PageNumberPlacement)}
+                title="Inside and outside alternate sides for double-sided printing: outside is right on odd pages and left on even pages">
+                <option value="none">None</option>
+                <option value="inside">Bottom inside</option>
+                <option value="centre">Bottom centre</option>
+                <option value="outside">Bottom outside</option>
               </select>
             </div>
-            <div class="field indented">
-              <label for="t-total-text">Wording <span class="field-hint">(&#123;total&#125; is the number)</span></label>
-              <input
-                id="t-total-text"
-                type="text"
-                placeholder="Total: &#123;total&#125; points"
-                bind:value={config.pointsTotalText}
-              />
-            </div>
-            <p class="total-preview indented">Prints as: {pointsTotalPreviewText}</p>
-          {/if}
-        </div>
-      </section>
-
-      <!-- Answer Key Section -->
-      <section class="settings-section">
-        <h2 class="section-header">Answer Key</h2>
-        <div class="section-body">
-          <label class="checkbox-row">
-            <input type="checkbox" bind:checked={config.showAnswerKey} />
-            Include answer key
-          </label>
-          {#if config.showAnswerKey}
-            <div class="field indented">
-              <label for="t-answer-key-columns">Answer key columns</label>
-              <select id="t-answer-key-columns" value={config.answerKeyColumns ?? 1} onchange={(e) => (config.answerKeyColumns = Number(e.currentTarget.value) === 2 ? 2 : 1)}>
-                <option value={1}>One column</option><option value={2}>Two columns</option>
-              </select>
-            </div>
-            <label class="checkbox-row indented" title="Moves a solution to the next page or column when needed. Solutions taller than a full column can still split to keep all content visible.">
-              <input type="checkbox" aria-label="Keep each solution together" checked={config.keepSolutionsTogether ?? false} onchange={(e) => (config.keepSolutionsTogether = e.currentTarget.checked)} />
-              Keep each solution together
-            </label>
-            <label class="checkbox-row indented">
-              <input type="checkbox" bind:checked={config.mcqFullSolutions} />
-              Include full MCQ solutions
-            </label>
-          {/if}
-          <label class="checkbox-row" title="Adds a last page with each MCQ answer level with its question, one column per test page. Hold it behind the test so the column for that page shows beside the answer boxes.">
-            <input type="checkbox" checked={config.answerStrip ?? false} onchange={(e) => (config.answerStrip = e.currentTarget.checked)} />
-            Answer strip page
-          </label>
-        </div>
-      </section>
-
-      <!-- Formatting Section -->
-      <section class="settings-section">
-        <h2 class="section-header">Formatting</h2>
-        <div class="section-body">
-          <div class="field">
-            <label for="t-document-font">Document font</label>
-            <select id="t-document-font" value={config.documentFont ?? DEFAULT_DOCUMENT_FONT} onchange={(e) => (config.documentFont = e.currentTarget.value)}>
-              {#each DOCUMENT_FONT_GROUPS as group (group)}
-                <optgroup label={group}>
-                  {#each DOCUMENT_FONTS.filter(option => option.group === group) as option (option.id)}
-                    <option value={option.id}>{option.label}</option>
-                  {/each}
-                </optgroup>
-              {/each}
-            </select>
           </div>
-          <div class="field-row">
+        </section>
+
+        <details class="settings-card" bind:open={settingsSections.advanced}>
+          <summary class="settings-heading">
+            Advanced formatting
+            {#if customPreambleActive}<span class="settings-status">Custom Typst</span>{/if}
+          </summary>
+          <div class="settings-fields">
             <div class="field">
+              <label for="t-document-font">Document font</label>
+              <select id="t-document-font" value={config.documentFont ?? DEFAULT_DOCUMENT_FONT} onchange={(e) => (config.documentFont = e.currentTarget.value)}>
+                {#each DOCUMENT_FONT_GROUPS as group (group)}
+                  <optgroup label={group}>
+                    {#each DOCUMENT_FONTS.filter(option => option.group === group) as option (option.id)}
+                      <option value={option.id}>{option.label}</option>
+                    {/each}
+                  </optgroup>
+                {/each}
+              </select>
+            </div>
+            <div class="field field-inline">
               <label for="t-fontsize">Font size</label>
               <select id="t-fontsize" bind:value={config.fontSize}>
                 <option value={10}>10 pt</option>
@@ -1841,100 +1774,173 @@ ${body}`;
                 <option value={12}>12 pt</option>
               </select>
             </div>
-            <div class="field">
-              <label for="t-paper">Paper</label>
-              <select id="t-paper" bind:value={config.paper}>
-                <option value="us-letter">US Letter</option>
-                <option value="us-legal">US Legal</option>
-                <option value="us-ledger">US Ledger / Tabloid</option>
-                <option value="a3">A3</option>
-                <option value="a4">A4</option>
-                <option value="a5">A5</option>
-                <option value="b4">B4</option>
-                <option value="b5">B5</option>
-              </select>
-            </div>
-          </div>
-          <div class="field-row">
-            <div class="field">
-              <label for="t-orientation">Orientation</label>
-              <select id="t-orientation" value={config.orientation ?? 'portrait'} onchange={(e) => (config.orientation = e.currentTarget.value === 'landscape' ? 'landscape' : 'portrait')}>
-                <option value="portrait">Portrait</option>
-                <option value="landscape">Landscape</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="t-page-columns">Test columns</label>
-              <select id="t-page-columns" value={config.pageColumns ?? 1} onchange={(e) => {
-                config.pageColumns = Number(e.currentTarget.value) === 2 ? 2 : 1;
-                if (config.pageColumns === 1) config.columnRule = false;
-              }}>
-                <option value={1}>One column</option>
-                <option value={2}>Two columns</option>
-              </select>
-            </div>
-          </div>
-          {#if (config.pageColumns ?? 1) === 2}
-            <label class="checkbox-row">
-              <input type="checkbox" aria-label="Vertical rule between test columns" checked={config.columnRule ?? false} onchange={(e) => (config.columnRule = e.currentTarget.checked)} />
-              Vertical rule between columns
+            <label class="checkbox-row" title="Align display equations to the left, with a smaller indent in narrow columns">
+              <input type="checkbox" checked={config.flushLeftMath !== false} onchange={(e) => (config.flushLeftMath = e.currentTarget.checked)} />
+              Flush-left display math
             </label>
-          {/if}
-          <label class="checkbox-row" title="Move a question to the next page or column if it fits there as a whole">
-            <input id="t-keep-questions-together" type="checkbox" checked={config.keepQuestionsTogether ?? false}
-              onchange={(e) => (config.keepQuestionsTogether = e.currentTarget.checked || undefined)} />
-            Keep each question together
-          </label>
-          <div class="field">
-            <label for="t-mcq-choice-columns">MCQ choice columns</label>
-            <select id="t-mcq-choice-columns" value={config.mcqChoiceColumns ?? 'auto'}
-              onchange={(e) => (config.mcqChoiceColumns = e.currentTarget.value === 'auto' ? undefined : Number(e.currentTarget.value) as McqChoiceColumns)}
-              title="Auto fits as many choices as possible without wrapping. A selected count can wrap text or use fewer columns when needed.">
-              <option value="auto">Auto (fit to width)</option>
-              {#each choiceColumnCounts as count}<option value={count}>{count}</option>{/each}
-            </select>
-          </div>
-          <div class="field">
-            <label for="t-page-numbers">Page numbers</label>
-            <select id="t-page-numbers" value={config.pageNumbers ?? 'none'} onchange={(e) => (config.pageNumbers = e.currentTarget.value as PageNumberPlacement)}
-              title="Inside and outside alternate sides for double-sided printing: outside is right on odd pages and left on even pages">
-              <option value="none">None</option>
-              <option value="inside">Bottom inside</option>
-              <option value="centre">Bottom centre</option>
-              <option value="outside">Bottom outside</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="t-margin">Margin <span class="field-hint">(inches)</span></label>
-            <div class="number-input-wrap">
-              <input id="t-margin" type="number" min="0.5" max="2" step="0.25" bind:value={config.marginIn} bind:this={marginInput} />
-              <div class="number-buttons">
-                <button class="num-adjust" onclick={() => adjustNumberInput(marginInput, 1)} title="Increase">+</button>
-                <button class="num-adjust" onclick={() => adjustNumberInput(marginInput, -1)} title="Decrease">−</button>
-              </div>
+            <div class="preamble-section">
+              {#if !customPreambleActive}
+                <button id="t-custom-preamble-enable" class="ghost small" onclick={enableCustomPreamble} title="Edit the Typst source for the page styling and test header">Edit Typst preamble…</button>
+              {:else}
+                <div class="preamble-header">
+                  <label for="t-custom-preamble">Custom Typst preamble</label>
+                  <button class="ghost small danger-text" onclick={disableCustomPreamble} title="Discard the custom preamble and restore automatic settings">Reset</button>
+                </div>
+                <textarea
+                  id="t-custom-preamble"
+                  class="preamble-editor"
+                  spellcheck={false}
+                  value={config.customPreamble}
+                  oninput={(e) => (config.customPreamble = e.currentTarget.value)}
+                ></textarea>
+              {/if}
             </div>
           </div>
-          <div class="preamble-section">
-            {#if !customPreambleActive}
-              <button class="ghost small" onclick={enableCustomPreamble} title="Open the raw Typst preamble for manual editing — bypasses all form controls">Edit preamble manually…</button>
-            {:else}
-              <div class="preamble-header">
-                <span class="preamble-label">Custom preamble</span>
-                <button class="ghost small danger-text" onclick={disableCustomPreamble} title="Discard the custom preamble and restore automatic settings">Reset</button>
+        </details>
+
+        <details class="settings-card" bind:open={settingsSections.questions}>
+          <summary class="settings-heading">Question layout</summary>
+          <div class="settings-fields">
+            <div class="field field-inline">
+              <label for="t-space">Answer space <span class="field-hint">(cm)</span></label>
+              <input id="t-space" type="number" min="0" max="20" step="0.5" bind:value={config.answerSpace} disabled={config.answerSpaceFill} />
+            </div>
+            <label class="checkbox-row" title="Share remaining space on each page or column among questions using the default answer space">
+              <input id="t-answer-space-fill" type="checkbox" checked={config.answerSpaceFill ?? false}
+                onchange={(e) => (config.answerSpaceFill = e.currentTarget.checked || undefined)} />
+              Fill remaining space
+            </label>
+            <label class="checkbox-row" title="Move a question to the next page or column if it fits there as a whole">
+              <input id="t-keep-questions-together" type="checkbox" checked={config.keepQuestionsTogether ?? false}
+                onchange={(e) => (config.keepQuestionsTogether = e.currentTarget.checked || undefined)} />
+              Keep each question together
+            </label>
+            <div class="field field-inline" title="Start at a different number when this test continues another">
+              <label for="t-start">First question number</label>
+              <input id="t-start" type="number" min="1" max="999" step="1" value={config.startNumber ?? 1}
+                onchange={(e) => { const n = Math.max(1, Math.round(Number(e.currentTarget.value) || 1)); config.startNumber = n === 1 ? undefined : n; }} />
+            </div>
+            <div class="settings-subgroup">
+              <div class="field">
+                <label for="t-mcq-choice-columns">MCQ choice columns</label>
+                <select id="t-mcq-choice-columns" value={config.mcqChoiceColumns ?? 'auto'}
+                  onchange={(e) => (config.mcqChoiceColumns = e.currentTarget.value === 'auto' ? undefined : Number(e.currentTarget.value) as McqChoiceColumns)}
+                  title="Auto fits as many choices as possible without wrapping. A selected count can wrap text or use fewer columns when needed.">
+                  <option value="auto">Auto (fit to width)</option>
+                  {#each choiceColumnCounts as count}<option value={count}>{count}</option>{/each}
+                </select>
               </div>
-              <textarea
-                class="preamble-editor"
-                spellcheck={false}
-                value={config.customPreamble}
-                oninput={(e) => (config.customPreamble = e.currentTarget.value)}
-              ></textarea>
+              <label class="checkbox-row">
+                <input type="checkbox" bind:checked={config.mcqFirst} />
+                MCQs first
+              </label>
+              <label class="checkbox-row" title="A box left of each multiple-choice question for the student to write their letter">
+                <input type="checkbox" checked={config.mcqAnswerBoxes ?? false} onchange={(e) => (config.mcqAnswerBoxes = e.currentTarget.checked)} />
+                MCQ answer boxes
+              </label>
+            </div>
+          </div>
+        </details>
+
+        <details class="settings-card" bind:open={settingsSections.header}>
+          <summary class="settings-heading">Test header</summary>
+          <div class="settings-fields">
+            <div class="field">
+              <label for="t-title">Title</label>
+              <input id="t-title" type="text" bind:value={config.title} />
+            </div>
+            <div class="field">
+              <label for="t-subtitle">Test name <span class="field-hint">(optional)</span></label>
+              <input id="t-subtitle" type="text" placeholder="Test 2" bind:value={config.subtitle} />
+            </div>
+            <div class="field">
+              <label for="t-instr">Instructions</label>
+              <input id="t-instr" type="text" bind:value={config.instructions} />
+            </div>
+            <label class="checkbox-row">
+              <input type="checkbox" bind:checked={config.showDate} />
+              Include date line
+            </label>
+            {#if config.showDate}
+              <div class="field">
+                <label for="t-date">Date</label>
+                <input id="t-date" type="text" bind:value={config.date} />
+              </div>
             {/if}
           </div>
-        </div>
-      </section>
+        </details>
 
-    </div>
-  </div>
+        <details class="settings-card" bind:open={settingsSections.answerKey}>
+          <summary class="settings-heading">Answer key</summary>
+          <div class="settings-fields">
+            <label class="checkbox-row">
+              <input type="checkbox" bind:checked={config.showAnswerKey} />
+              Include answer key
+            </label>
+            {#if config.showAnswerKey}
+              <div class="field indented">
+                <label for="t-answer-key-columns">Answer key columns</label>
+                <select id="t-answer-key-columns" value={config.answerKeyColumns ?? 1} onchange={(e) => (config.answerKeyColumns = Number(e.currentTarget.value) === 2 ? 2 : 1)}>
+                  <option value={1}>One column</option><option value={2}>Two columns</option>
+                </select>
+              </div>
+              <label class="checkbox-row indented" title="Moves a solution to the next page or column when needed. Solutions taller than a full column can still split to keep all content visible.">
+                <input type="checkbox" aria-label="Keep each solution together" checked={config.keepSolutionsTogether ?? false} onchange={(e) => (config.keepSolutionsTogether = e.currentTarget.checked)} />
+                Keep each solution together
+              </label>
+              <label class="checkbox-row indented">
+                <input type="checkbox" bind:checked={config.mcqFullSolutions} />
+                Include full MCQ solutions
+              </label>
+            {/if}
+            <label class="checkbox-row" title="Adds a last page with each MCQ answer level with its question, one column per test page. Hold it behind the test so the column for that page shows beside the answer boxes.">
+              <input type="checkbox" checked={config.answerStrip ?? false} onchange={(e) => (config.answerStrip = e.currentTarget.checked)} />
+              Answer strip page
+            </label>
+          </div>
+        </details>
+
+        <details class="settings-card" bind:open={settingsSections.scoring}>
+          <summary class="settings-heading">Scoring</summary>
+          <div class="settings-fields">
+            <label class="checkbox-row">
+              <input type="checkbox" bind:checked={config.showPoints} />
+              Show point values
+            </label>
+            {#if config.showPoints}
+              <label class="checkbox-row indented">
+                <input type="checkbox" bind:checked={config.pointsBold} />
+                Bold point values
+              </label>
+            {/if}
+            <label class="checkbox-row">
+              <input type="checkbox" bind:checked={config.showPointsTotal} />
+              Show points total
+            </label>
+            {#if config.showPointsTotal}
+              <div class="field indented">
+                <label for="t-total-where">Total placement</label>
+                <select id="t-total-where" bind:value={config.pointsTotalPlacement}>
+                  <option value="header">On the title line</option>
+                  <option value="instructions">Under the instructions</option>
+                  <option value="end">At the end of the test</option>
+                </select>
+              </div>
+              <div class="field indented">
+                <label for="t-total-text">Wording <span class="field-hint">(&#123;total&#125; is the number)</span></label>
+                <input
+                  id="t-total-text"
+                  type="text"
+                  placeholder="Total: &#123;total&#125; points"
+                  bind:value={config.pointsTotalText}
+                />
+              </div>
+              <p class="total-preview indented">Prints as: {pointsTotalPreviewText}</p>
+            {/if}
+          </div>
+        </details>
+      </div>
+    </aside>
   {/if}
 
   <!-- Resize only; visibility is controlled by the toolbar. -->
@@ -2887,58 +2893,112 @@ ${body}`;
     flex-shrink: 0;
     display: flex;
     flex-direction: column;
-    background: var(--bg);
+    container-type: inline-size;
+    background: var(--bg-2);
     overflow: hidden;
   }
 
   .settings-content {
     flex: 1;
-    overflow-y: auto;
-    padding: 1.5rem;
+    overflow: auto;
+    padding: 0.75rem;
     display: flex;
     flex-direction: column;
-    gap: 1.5rem;
+    gap: 0.5rem;
   }
 
-  .settings-section {
+  .settings-card {
+    flex-shrink: 0;
+    min-width: 0;
+    border: 1px solid var(--border-soft);
+    border-radius: var(--radius);
+    background: var(--bg);
+  }
+
+  .settings-heading {
     display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
-  }
-
-  .section-header {
-    font-size: 11px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--text-2);
-    padding-bottom: 0.5rem;
-    border-bottom: 1px solid var(--border);
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    min-height: 40px;
     margin: 0;
+    padding: 0.6rem 0.75rem;
+    font-size: 13px;
+    font-weight: 650;
+    color: var(--text);
   }
 
-  .section-body {
-    display: flex;
-    flex-direction: column;
-    gap: 0.6rem;
+  .page-setup .settings-heading { font-size: 15px; }
+
+  summary.settings-heading {
+    cursor: pointer;
+    list-style: none;
+    border-radius: inherit;
+  }
+
+  summary.settings-heading::-webkit-details-marker { display: none; }
+
+  summary.settings-heading::before {
+    content: '';
+    width: 0.4rem;
+    height: 0.4rem;
+    margin: 0 0.25rem 0 0.1rem;
+    border: solid var(--text-2);
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(-45deg);
+  }
+
+  details[open] > summary.settings-heading::before { transform: translateY(-2px) rotate(45deg); }
+  summary.settings-heading:hover { background: var(--bg-2); }
+  summary.settings-heading:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+
+  .settings-status {
+    margin-inline-start: auto;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-2);
+  }
+
+  .settings-fields,
+  .settings-subgroup {
+    display: grid;
+    gap: 0.45rem;
+  }
+
+  .settings-fields { padding: 0 0.75rem 0.75rem; }
+  .settings-subgroup, .preamble-section {
+    margin-top: 0.2rem;
+    padding-top: 0.65rem;
+    border-top: 1px solid var(--border-soft);
   }
 
   .field {
     display: flex;
     flex-direction: column;
-    gap: 0.35rem;
+    gap: 0.25rem;
+    min-width: 0;
   }
 
-  .field-row {
-    display: flex;
-    gap: 0.5rem;
+  .field-pair, .field-inline {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+    gap: 0.55rem;
   }
 
-  .field-row .field {
-    flex: 1;
+  .field-inline {
+    grid-template-columns: minmax(0, 1fr) minmax(4.25rem, 1fr);
+    align-items: center;
   }
 
-  .field label {
+  @container (max-width: 265px) {
+    .field-pair, .field-inline { grid-template-columns: minmax(0, 1fr); }
+  }
+
+  .field label, .preamble-header label {
+    margin: 0;
     font-size: 12px;
     font-weight: 500;
     color: var(--text);
@@ -2948,81 +3008,66 @@ ${body}`;
     font-size: 11px;
     font-weight: 400;
     color: var(--text-2);
-    text-transform: none;
   }
 
-  .field input,
-  .field select {
-    font-size: 13px;
-    padding: 0.45rem 0.6rem;
-    height: 32px;
+  .field input, .field select {
+    width: 100%;
+    min-width: 0;
+    min-height: 34px;
     box-sizing: border-box;
+    padding: 0.3rem 0.45rem;
+    font-family: inherit;
+    font-size: 13px;
+    border-color: var(--border-soft);
+    background: var(--control-bg);
   }
+
+  .field input:focus, .field select:focus { border-color: var(--focus); }
+  .field input:disabled { opacity: 0.55; }
 
   .checkbox-row {
     display: flex;
     align-items: center;
     gap: 0.5rem;
+    min-height: 28px;
+    margin: 0;
     font-size: 13px;
+    font-weight: 400;
     color: var(--text);
     cursor: pointer;
-    margin: 0;
   }
 
   .checkbox-row input[type="checkbox"] {
+    appearance: auto;
+    accent-color: var(--primary);
+    box-sizing: border-box;
+    flex: 0 0 16px;
     width: 16px;
     height: 16px;
-    min-width: 16px;
-    min-height: 16px;
     margin: 0;
     padding: 0;
     cursor: pointer;
-    appearance: none;
-    -webkit-appearance: none;
-    -moz-appearance: none;
-    border: 1.5px solid var(--border);
-    border-radius: 3px;
-    background: var(--bg);
-    flex-shrink: 0;
-    box-sizing: border-box;
-    transition: all 150ms;
   }
 
-  .checkbox-row input[type="checkbox"]:hover {
-    border-color: var(--primary);
-    background: color-mix(in srgb, var(--primary) 8%, var(--bg));
+  .checkbox-row input:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
   }
 
-  .checkbox-row input[type="checkbox"]:checked {
-    border-color: var(--primary);
-    background: var(--primary);
-    background-image: url('data:image/svg+xml;utf8,<svg viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3 8l3 3 7-7" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>');
-    background-repeat: no-repeat;
-    background-position: center;
-    background-size: 12px;
-  }
+  .field.indented, .total-preview.indented, .checkbox-row.indented { margin-inline-start: 1.5rem; }
 
   .total-preview {
+    margin-block: 0.1rem 0;
     font-size: 11px;
     color: var(--text-2);
-    margin: 0.1rem 0 0;
-  }
-
-  .field.indented, .total-preview.indented {
-    margin-left: 1.5rem;
-  }
-
-  .checkbox-row.indented {
-    padding-left: 1.5rem;
   }
 
   .preamble-section {
-    display: flex;
-    flex-direction: column;
+    display: grid;
     gap: 0.5rem;
-    margin-top: 0.5rem;
   }
 
+  .preamble-section > button { justify-self: start; }
   .preamble-header {
     display: flex;
     align-items: center;
@@ -3030,44 +3075,15 @@ ${body}`;
     gap: 0.5rem;
   }
 
-  .preamble-label {
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--text);
-  }
-
   .preamble-editor {
     font-family: 'Fira Code', monospace;
     font-size: 11px;
-    line-height: 1.4;
+    line-height: 1.5;
     min-height: 120px;
     resize: vertical;
   }
 
   /* ── Selected Questions Section ────────────────────────────────── */
-  .section-header {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    justify-content: flex-start;
-    font-size: 11px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--text-2);
-    background: transparent;
-    border: none;
-    border-bottom: 1px solid var(--border);
-    padding: 0.75rem 1rem;
-    cursor: pointer;
-    transition: color 150ms;
-    flex-shrink: 0;
-  }
-
-  .section-header:hover {
-    color: var(--text);
-  }
-
   .selected-list {
     overflow-y: auto;
     flex: 1;
