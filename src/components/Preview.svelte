@@ -4,7 +4,7 @@
   Default zoom mode is "fit to width" — scales dynamically with the container.
 -->
 <script lang="ts">
-  import { onDestroy, tick, type Snippet } from 'svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
   import { imageStore } from '../lib/image-store.svelte';
   import { cancelPreview, compileSvg, compile, ensureInitialized, previewConsumer } from '../lib/typst/compiler';
   import { scanImageRefs } from '../lib/typst/image-shadow';
@@ -67,7 +67,7 @@
     source: string;
     previewSource?: string;
     previewSelector?: string;
-    previewNotices?: Snippet<[unknown[], boolean]>;
+    onPreviewValues?: (source: string, values: unknown[] | null) => void;
     active?: boolean;
     testOnlySource?: string;
     answerKeySource?: string | null;
@@ -93,7 +93,7 @@
     source,
     previewSource,
     previewSelector,
-    previewNotices,
+    onPreviewValues,
     active = true,
     testOnlySource,
     answerKeySource = null,
@@ -116,8 +116,6 @@
   // Kept separate from compile-in-progress so the $effect never reads state
   // variables as dependencies (avoids infinite re-run loops).
   let svgResult  = $state<string | null>(null);
-  let previewValues = $state<unknown[]>([]);
-  let renderedSource = $state<string | null>(null);
   let previewPaused = $state(false);
   let errorMsg   = $state<string | null>(null);
   let compilerUnavailable = $state(false);
@@ -306,6 +304,9 @@
 
   $effect(() => {
     if (!active || previewPaused) return;
+    const documentSource = previewSource ?? source;
+    const reportValues = onPreviewValues;
+    untrack(() => reportValues?.(documentSource, null));
     const src = effectiveSource;
     const selector = previewSelector;
     // Unrelated image uploads should not recompile the entire test.
@@ -327,8 +328,7 @@
         const bgColor = pp ? '#ffffff' : colors.bg;
         const darkMode = pp ? false : dark;
         svgResult = injectPageBreaks(result.svg, src, bgColor, darkMode);
-        previewValues = result.values ?? [];
-        renderedSource = src;
+        reportValues?.(documentSource, result.values ?? []);
         errorMsg = null;
         requestAnimationFrame(() => { if (!cancelled) done(); });
       } else {
@@ -867,9 +867,6 @@
           <summary>Preview could not update. Showing the last successful version.</summary>
           <pre class="error-msg">{errorMsg}</pre>
         </details>
-      {/if}
-      {#if !errorMsg}
-        {@render previewNotices?.(previewValues, active && !compiling && renderedSource === effectiveSource)}
       {/if}
       <div class="svg-scroll" class:stale={compiling || !!errorMsg} aria-busy={compiling} bind:this={scrollEl}>
         <div class="svg-page" style="zoom: {effectiveZoom}">

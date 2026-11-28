@@ -7,7 +7,7 @@
   import { CLASSES, DEMO_CLASSES, findSection } from '../lib/curriculum';
   import { customClasses } from '../lib/custom-classes.svelte';
   import { type EquationLayout, type GradebookSection, type McqChoiceColumns, type Question, type PageNumberPlacement, type SavedTest, type TestType } from '../lib/types';
-  import { displayMathRules, generateTypst, generatePreamble, generateAnswerKeyPage, hasMcqAnswers, pointsTotalPreview, questionLabels, sortQuestions, usesDefaultAnswerSpaceFill, EQUATION_OVERFLOW_SELECTOR, MCQ_POSITION_SELECTOR, type EquationOverflow, type EquationScope, type McqPosition } from '../lib/typst/template';
+  import { displayMathRules, generateTypst, generatePreamble, generateAnswerKeyPage, hasMcqAnswers, pointsTotalPreview, questionLabels, sortQuestions, usesDefaultAnswerSpaceFill, EQUATION_OVERFLOW_SELECTOR, MCQ_POSITION_SELECTOR, MIN_EQUATION_SCALE_PERCENT, type EquationOverflow, type EquationScope, type McqPosition } from '../lib/typst/template';
   import { queryValues } from '../lib/typst/compiler';
   import { appState } from '../lib/app-state.svelte';
   import { fuzzyScoreMultiLower, narrativeIndex, narrativeSearchText, questionSearchText } from '../lib/search-index';
@@ -24,6 +24,8 @@
   import { savedTestFitsSection } from '../lib/gradebook-model';
   import { saveDialogStore } from '../lib/save-dialog-store.svelte';
   import Preview from './Preview.svelte';
+  import QuestionSnippet from './QuestionSnippet.svelte';
+  import QuestionPointsControl from './QuestionPointsControl.svelte';
   import ShareZipModal from './ShareZipModal.svelte';
   import ScopeSelect from './ScopeSelect.svelte';
   import CurricularOutcomeFilter, { UNTAGGED } from './CurricularOutcomeFilter.svelte';
@@ -650,12 +652,15 @@
     const target = index + direction;
     [ids[index], ids[target]] = [ids[target], ids[index]];
     setDisplayOrder(ids);
-    const page = Math.floor(target / PICKER_PAGE_SIZE);
-    if (page !== selectedPage) {
-      showSelectedItem(id);
-      await tick();
-      selectedList?.querySelector<HTMLButtonElement>(`[data-selected-id="${CSS.escape(id)}"] [data-move]:not(:disabled)`)?.focus();
-    }
+    showSelectedItem(id);
+    await tick();
+    const card = selectedList?.querySelector(`[data-selected-id="${CSS.escape(id)}"]`);
+    const buttons = card?.querySelectorAll<HTMLButtonElement>('[data-move]');
+    const button = buttons?.[direction === -1 ? 0 : 1];
+    const next = button?.disabled ? buttons?.[direction === -1 ? 1 : 0] : button;
+    const more = next?.closest('details');
+    if (more) more.open = true;
+    next?.focus();
   }
 
   function handleSettingsResize(e: MouseEvent) {
@@ -835,31 +840,47 @@
   let equationIndentEnabled = $derived(config.customPreamble === undefined
     ? config.flushLeftMath !== false : config.customPreamble.includes(displayMathRules({})));
 
-  function equationNotices(values: unknown[]) {
-    const notices = new Map<string, EquationOverflow & { overflow: boolean; mode?: EquationLayout }>();
-    function add(id: string, scope: EquationScope, overflow: boolean) {
-      if (!equationLabels.has(id)) return;
-      if (scope === 'question' ? config.pageColumns !== 2 : !config.showAnswerKey || config.answerKeyColumns !== 2) return;
-      const key = scope + id;
-      const mode = config[equationOverrideKey[scope]]?.[id];
-      notices.set(key, { id, scope, overflow: overflow || !!notices.get(key)?.overflow, mode });
-    }
-    for (const value of values) {
+  let previewLayout = $state.raw<{ source: string; values: unknown[] | null }>();
+  let checkedEquationValues = $derived(previewLayout?.source === (equationPreviewSource ?? typstSource) ? previewLayout.values : null);
+  let equationsReady = $derived(checkedEquationValues !== null);
+  let equationOverflows = $derived.by(() => {
+    const overflows = new Map<string, Set<EquationScope>>();
+    for (const value of checkedEquationValues ?? []) {
       if (!value || typeof value !== 'object') continue;
       const { id, scope } = value as Partial<EquationOverflow>;
-      if (typeof id === 'string' && (scope === 'question' || scope === 'solution')) add(id, scope, true);
+      if (typeof id !== 'string' || (scope !== 'question' && scope !== 'solution') || !equationLabels.has(id)) continue;
+      const scopes = overflows.get(id) ?? new Set<EquationScope>();
+      scopes.add(scope);
+      overflows.set(id, scopes);
     }
-    for (const scope of ['question', 'solution'] as const) {
-      for (const id of Object.keys(config[equationOverrideKey[scope]] ?? {})) add(id, scope, false);
-    }
-    return [...notices.values()].sort((a, b) => a.scope === b.scope
-      ? selectedQuestionIndexes.get(a.id)! - selectedQuestionIndexes.get(b.id)!
-      : a.scope === 'question' ? -1 : 1);
+    return overflows;
+  });
+
+  function equationNotices(id: string) {
+    const scopes: EquationScope[] = [];
+    if (config.pageColumns === 2) scopes.push('question');
+    if (config.showAnswerKey && config.answerKeyColumns === 2) scopes.push('solution');
+    return scopes.map(scope => ({
+      id, scope,
+      overflow: equationOverflows.get(id)?.has(scope) ?? false,
+      mode: config[equationOverrideKey[scope]]?.[id],
+    })).filter(notice => notice.overflow || notice.mode);
+  }
+
+  async function reviewEquationWarnings() {
+    const id = selectedQuestions.find(q => equationOverflows.has(q.id))?.id;
+    if (!id) return;
+    selectPickerTab('selected');
+    showSelectedItem(id);
+    const card = await revealLocatedQuestion(() => selectedList?.querySelector<HTMLElement>(`[data-selected-id="${CSS.escape(id)}"]`) ?? null);
+    card?.querySelector<HTMLElement>('.overflowing summary')?.focus({ preventScroll: true });
   }
 
   function setEquationLayout(event: MouseEvent, { id, scope }: EquationOverflow, mode?: EquationLayout) {
     if (testEditor.transitioning || !equationLabels.has(id)) return;
-    (event.currentTarget as HTMLButtonElement).closest('details')?.querySelector('summary')?.focus();
+    const button = event.currentTarget as HTMLButtonElement;
+    if (mode) button.closest('details')?.querySelector('summary')?.focus();
+    else button.closest('.sel-item')?.querySelector<HTMLButtonElement>('[data-edit-selected]')?.focus();
     const key = equationOverrideKey[scope];
     const { [id]: _, ...rest } = config[key] ?? {};
     const overrides = mode ? { ...rest, [id]: mode } : rest;
@@ -1086,6 +1107,8 @@ ${body}`;
   let pickerPanelWidth   = $state(320);
   let pickerVisible      = $state(true);
   let pickerExpanded = $state(false);
+  let pickerExpandButton = $state<HTMLButtonElement>();
+  let pickerToggleButton = $state<HTMLButtonElement>();
 
   async function showPrintLayoutSettings() {
     settingsVisible = true;
@@ -1096,11 +1119,27 @@ ${body}`;
     paper?.focus();
   }
 
-  function togglePickerExpanded() {
+  async function togglePickerExpanded() {
+    const list = pickerTab === 'selected' ? selectedList : undefined;
+    const anchor = list && Array.from(list.querySelectorAll<HTMLElement>('[data-selected-id]'))
+      .find(card => card.offsetTop + card.offsetHeight > list.scrollTop);
+    const offset = anchor && list ? list.scrollTop - anchor.offsetTop : 0;
     pickerExpanded = !pickerExpanded;
     filtersOpen = false;
     if (hoverEnterTimer) { clearTimeout(hoverEnterTimer); hoverEnterTimer = null; }
     hoveredQ = null;
+    await tick();
+    if (anchor && list === selectedList && list) list.scrollTop = anchor.offsetTop + offset;
+    const button = pickerExpanded || (pickerVisible && !window.matchMedia('(max-width: 760px)').matches)
+      ? pickerExpandButton : pickerToggleButton;
+    button?.focus({ preventScroll: true });
+  }
+
+  function handlePickerEscape(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || event.defaultPrevented || !pickerExpanded || filtersOpen) return;
+    if (!active || !(event.target instanceof Element) || !event.target.closest('.picker-panel')) return;
+    event.preventDefault();
+    void togglePickerExpanded();
   }
   function togglePickerVisible() {
     // On narrow screens the picker occupies the workspace instead of a sidebar.
@@ -1112,6 +1151,8 @@ ${body}`;
   }
 
   let pickerTab = $state<'browse' | 'selected'>('browse');
+  let expandLabel = $derived(pickerExpanded ? 'Return to preview'
+    : pickerTab === 'selected' ? 'Expand selected questions' : 'Expand question picker');
   let dragFromId = $state<string | null>(null);
   let dragOverId = $state<string | null>(null);
 
@@ -1485,6 +1526,7 @@ ${body}`;
   }
 </script>
 
+<svelte:window onkeydown={handlePickerEscape} />
 <div class="build-tab" class:picker-expanded={pickerExpanded}>
   <!-- Toolbar -->
   <div id="tut-test-toolbar" class="test-toolbar">
@@ -1497,7 +1539,7 @@ ${body}`;
       <button class="ghost small" aria-expanded={settingsVisible} aria-controls={settingsVisible ? 'build-settings' : undefined} onclick={() => (settingsVisible = !settingsVisible)}>
         {settingsVisible ? 'Hide settings' : 'Show settings'}
       </button>
-      <button class="ghost small" aria-expanded={pickerVisible} onclick={togglePickerVisible}>
+      <button class="ghost small" bind:this={pickerToggleButton} aria-expanded={pickerVisible} onclick={togglePickerVisible}>
         {pickerVisible ? 'Hide questions' : 'Show questions'}
       </button>
       {/if}
@@ -1959,7 +2001,7 @@ ${body}`;
       source={typstSource}
       previewSource={equationPreviewSource}
       previewSelector={equationPreviewSource?.includes(EQUATION_OVERFLOW_SELECTOR) ? EQUATION_OVERFLOW_SELECTOR : undefined}
-      previewNotices={equationLayoutNotices}
+      onPreviewValues={(source, values) => previewLayout = { source, values }}
       {testOnlySource}
       {answerKeySource}
       {combinedSource}
@@ -1979,39 +2021,34 @@ ${body}`;
     {/if}
   </div>
 
-  {#snippet equationLayoutNotices(values: unknown[], ready: boolean)}
-    {@const notices = equationNotices(values)}
+  {#snippet equationLayoutNotices(id: string)}
+    {@const notices = equationNotices(id)}
     {#if notices.length}
-      <section class="equation-notices" aria-label="Equation layout" aria-busy={!ready}>
-        {#each notices as notice (notice.scope + notice.id)}
-          {@const target = notice.scope === 'solution' ? 'Solution' : 'Question'}
-          <details open class:overflowing={ready && notice.overflow}>
+      <section class="equation-notices" aria-label="Equation layout" aria-busy={!equationsReady}>
+        {#each notices as notice (notice.scope)}
+          {@const target = notice.scope === 'solution' ? 'Solution equation' : 'Question equation'}
+          <details data-equation-scope={notice.scope} open={notice.overflow} class:overflowing={notice.overflow}>
             <summary>
-              <strong>{target} {equationLabels.get(notice.id)}</strong>
-              <span role="status">
-                {#if !ready}· Checking equation layout…
-                {:else if notice.overflow}· Display equation exceeds the available width
-                {:else if notice.mode}· {equationFixes.find(fix => fix.mode === notice.mode)?.label} applied
-                {/if}
-              </span>
+              <strong>{target}</strong>
+              <span role="status">{notice.overflow ? 'Too wide' : equationFixes.find(fix => fix.mode === notice.mode)?.label}</span>
             </summary>
             <div class="equation-actions">
               {#each equationFixes as fix (fix.mode)}
                 {#if fix.mode !== 'reclaim-indent' || equationIndentEnabled || notice.mode === fix.mode}
-                  <button class="ghost tiny" aria-pressed={notice.mode === fix.mode} disabled={!ready || testEditor.transitioning}
-                    title={fix.mode === 'shrink' ? 'Shrink overflowing equations to at least 90% of their original size' : undefined}
+                  <button class="ghost tiny" aria-pressed={notice.mode === fix.mode} disabled={testEditor.transitioning}
+                    title={fix.mode === 'shrink' ? `Shrink overflowing equations to at least ${MIN_EQUATION_SCALE_PERCENT}% of their original size` : undefined}
                     onclick={event => setEquationLayout(event, notice, fix.mode)}>{fix.label}</button>
                 {/if}
               {/each}
               {#if notice.overflow}
-                <button class="ghost tiny" disabled={!ready || testEditor.transitioning} onclick={() => editOverflowingEquation(notice)}>Add a line break in Editor</button>
+                <button class="ghost tiny" disabled={testEditor.transitioning} onclick={() => editOverflowingEquation(notice)}>Add a line break in Editor</button>
               {/if}
               {#if notice.mode}
-                <button class="ghost tiny" disabled={!ready || testEditor.transitioning} onclick={event => setEquationLayout(event, notice)}>Reset</button>
+                <button class="ghost tiny" disabled={testEditor.transitioning} onclick={event => setEquationLayout(event, notice)}>Reset</button>
               {/if}
             </div>
-            {#if ready && notice.overflow && notice.mode === 'shrink'}
-              <p>The equation needs more room at 90% size.</p>
+            {#if notice.overflow && notice.mode === 'shrink'}
+              <p>The equation needs more room at {MIN_EQUATION_SCALE_PERCENT}% size.</p>
             {/if}
           </details>
         {/each}
@@ -2027,7 +2064,8 @@ ${body}`;
 
   <!-- RIGHT PANE: Question Picker + Selected Questions (Conditionally Visible) -->
   {#if (pickerVisible || pickerExpanded) && !loadingTestContent}
-    <div id="tut-test-picker" class="picker-panel" style="width: {pickerPanelWidth}px" onmouseleave={() => { if (hoverEnterTimer) { clearTimeout(hoverEnterTimer); hoverEnterTimer = null; } hoveredQ = null; }}>
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <aside id="tut-test-picker" aria-label="Test questions" class="picker-panel" style="width: {pickerPanelWidth}px" onmouseleave={() => { if (hoverEnterTimer) { clearTimeout(hoverEnterTimer); hoverEnterTimer = null; } hoveredQ = null; }}>
       <div class="picker-heading">
       <div class="picker-tabs" role="tablist" aria-label="Questions">
         <button id="picker-tab-browse" role="tab" aria-selected={pickerTab === 'browse'}
@@ -2037,8 +2075,8 @@ ${body}`;
           aria-controls="picker-selected" tabindex={pickerTab === 'selected' ? 0 : -1}
           onclick={() => selectPickerTab('selected')} onkeydown={handlePickerTabKeydown}>Selected ({selectedQuestions.length})</button>
       </div>
-      <button class="picker-expand" aria-label={pickerExpanded ? 'Return to preview' : 'Expand question picker'}
-        title={pickerExpanded ? 'Return to preview' : 'Expand question picker'} aria-pressed={pickerExpanded}
+      <button class="picker-expand" bind:this={pickerExpandButton} aria-label={expandLabel}
+        title={expandLabel} aria-pressed={pickerExpanded}
         onclick={togglePickerExpanded}>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           {#if pickerExpanded}
@@ -2047,12 +2085,18 @@ ${body}`;
             <path d="M9 9L3 3M3 9V3h6M15 15l6 6M21 15v6h-6" />
           {/if}
         </svg>
+        <span>{pickerExpanded ? 'Preview' : 'Expand'}</span>
       </button>
       </div>
-      <div class="picker-summary" role="status">
-        {selectedQuestions.length} question{selectedQuestions.length === 1 ? '' : 's'} · {selectedTotal} point{selectedTotal === 1 ? '' : 's'}
-        {#if selectedBonusTotal > 0} · +{selectedBonusTotal} bonus{/if}
-        {#if config.customNarratives?.length} · {config.customNarratives.length} narrative{config.customNarratives.length === 1 ? '' : 's'}{/if}
+      <div class="picker-summary">
+        <span role="status">
+          {selectedQuestions.length} question{selectedQuestions.length === 1 ? '' : 's'} · {selectedTotal} point{selectedTotal === 1 ? '' : 's'}
+          {#if selectedBonusTotal > 0} · +{selectedBonusTotal} bonus{/if}
+          {#if config.customNarratives?.length} · {config.customNarratives.length} narrative{config.customNarratives.length === 1 ? '' : 's'}{/if}
+        </span>
+        {#if equationOverflows.size}
+          <button class="ghost tiny review-equations" onclick={reviewEquationWarnings}>Review layout ({equationOverflows.size})</button>
+        {/if}
       </div>
       <div class="picker-add">
         <button class="ghost small" onclick={openNewTestQuestion} disabled={testEditor.transitioning || bankView.switching || testQuestionEditor.busy}>+ New question</button>
@@ -2077,8 +2121,11 @@ ${body}`;
                   ondragleave={() => dragOverId = null}
                   ondrop={(e) => { e.preventDefault(); handleDrop(content.id); }}
                   ondragend={() => { dragFromId = null; dragOverId = null; }}>
-                  <span class="drag-handle">⠿</span>
-                  <div class="sel-item-top"><span class="narrative-label">Narrative</span><div class="sel-info"><span class="sel-body">{content.narrative.body || 'Empty narrative — edit to add text'}</span></div></div>
+                  <div class="sel-item-top">
+                    <span class="drag-handle" aria-hidden="true">⠿</span>
+                    <strong>Narrative</strong>
+                  </div>
+                  <div class="sel-body"><QuestionSnippet body={content.narrative.body || 'Empty narrative'} /></div>
                   <div class="sel-actions">
                     <button class="ghost tiny" data-move aria-label="Move narrative up" disabled={!canMoveSelectedItem(contentIndex, -1)} onclick={() => moveSelectedItem(content.id, -1)}>↑</button>
                     <button class="ghost tiny" data-move aria-label="Move narrative down" disabled={!canMoveSelectedItem(contentIndex, 1)} onclick={() => moveSelectedItem(content.id, 1)}>↓</button>
@@ -2089,20 +2136,21 @@ ${body}`;
               {:else}
               {@const q = content.question}
               {@const i = selectedQuestionIndexes.get(q.id) ?? contentIndex}
+              {@const label = selectedLabels.get(q.id) ?? i + 1}
               {@const usesFill = usesDefaultAnswerSpaceFill(config, q.id) || hasVfill(q.id)}
               {#if hasMcqBoundary && i === 0 && isMCQ(q)}
-                <div class="sel-group-label"><span>MCQ</span></div>
+                <div class="sel-group-label"><span>Multiple choice</span></div>
               {/if}
               {#if hasMcqBoundary && firstFrqId === q.id}
-                <div class="sel-group-label"><span>FRQ</span></div>
+                <div class="sel-group-label"><span>Written response</span></div>
               {/if}
-              <div
+              <article
                 class="sel-item"
+                aria-label="Question {label}"
                 data-selected-id={q.id}
                 data-display-question-id={q.id}
                 class:drag-over={dragOverId === q.id}
                 class:dragging={dragFromId === q.id}
-                class:group-boundary={hasMcqBoundary && firstFrqId === q.id}
                 draggable={true}
                 ondragstart={(e) => {
                   dragFromId = q.id;
@@ -2119,153 +2167,99 @@ ${body}`;
                 ondragleave={() => (dragOverId = null)}
                 ondrop={(e) => { e.preventDefault(); handleDrop(q.id); }}
                 ondragend={() => { dragFromId = null; dragOverId = null; }}
-                onmouseenter={(e) => onPickerEnter(q, e)}
+                onmouseenter={(e) => { if (!pickerExpanded) onPickerEnter(q, e); }}
                 onmouseleave={onPickerLeave}
               >
-                <span class="drag-handle">⠿</span>
                 <div class="sel-item-top">
-                  <span class="sel-num">{selectedLabels.get(q.id) ?? i + 1}</span>
-                  <div class="sel-info">
-                    <span class="sel-body">{q.body}</span>
+                  <span class="drag-handle" aria-hidden="true">⠿</span>
+                  <strong class="sel-num">{label}</strong>
+                  {#if isBonusQuestion(q.id)}<span class="sel-bonus">Bonus</span>{/if}
+                  <div class="sel-actions">
+                    <button class="ghost tiny" data-edit-selected aria-label="Edit question {label}"
+                      onclick={() => testQuestionEditor.start(q, label)}>Edit</button>
+                    <DisplayModeButton compact onopen={() => openBuildDisplay(q, selectedQuestions, 'selected')} label="Open question {label} in the display window" />
                   </div>
                 </div>
-                <div class="sel-actions">
-                  {#if selectedPageCount > 1}
-                    <button class="ghost tiny" data-move aria-label="Move question {i + 1} up" disabled={!canMoveSelectedItem(contentIndex, -1)} onclick={() => moveSelectedItem(q.id, -1)}>↑</button>
-                    <button class="ghost tiny" data-move aria-label="Move question {i + 1} down" disabled={!canMoveSelectedItem(contentIndex, 1)} onclick={() => moveSelectedItem(q.id, 1)}>↓</button>
-                  {/if}
-                  <DisplayModeButton compact onopen={() => openBuildDisplay(q, selectedQuestions, 'selected')} label="Open question {i + 1} in the display window" />
-                  <button class="ghost tiny" onclick={() => addNarrative(q.id)} title="Add an unnumbered narrative after this question" aria-label="Add narrative after question {i + 1}">+</button>
-                  {#if getChoices(q)}
-                    <button
-                      class="ghost tiny"
-                      class:shuffled={!!config.choiceOverrides[q.id]}
-                      onclick={() => shuffleChoices(q)}
-                      title="Shuffle answer choice order"
-                    >⟳</button>
-                  {/if}
-                  <button
-                    class="ghost tiny"
-                    onclick={() => testQuestionEditor.start(q, i + 1)}
-                    title="Edit this question; save it for this test only, or in its original bank too"
-                    aria-label="Edit question {i + 1}"
-                  >✎</button>
-                  <button
-                    class="ghost tiny"
-                    class:active={swapFor === q.id}
-                    onclick={() => swapFor = swapFor === q.id ? null : q.id}
-                    title="Swap for a question with the same granular curricular outcome or section"
-                    aria-label="Swap question {i + 1}"
-                    aria-expanded={swapFor === q.id}
-                  >⇄</button>
-                  <button
-                    class="ghost tiny"
-                    class:active={isBonusQuestion(q.id)}
-                    onclick={() => toggleBonusQuestion(q.id)}
-                    title={isBonusQuestion(q.id) ? 'Mark as a regular question' : 'Mark as a bonus question'}
-                  >B</button>
-                  <button class="ghost tiny" onclick={() => toggleQuestion(q.id)} title="Remove from test">✕</button>
+                <div class="sel-content">
+                  <div class="sel-body"><QuestionSnippet body={q.parts ? q.parts.stem || q.body || q.parts.items[0]?.body : q.body} /></div>
+                  {@render equationLayoutNotices(q.id)}
                 </div>
-                {#if Object.keys(config.choiceOverrides[q.id]?.choices ?? q.choices ?? {}).length >= 2}
-                  <label class="sel-choice-columns">
-                    Choice columns
-                    <select aria-label="Choice columns for question {selectedLabels.get(q.id) ?? i + 1}"
-                      value={config.mcqChoiceColumnOverrides?.[q.id] ?? 'test'}
-                      onchange={(e) => setChoiceColumns(q.id, e.currentTarget.value)}>
-                      <option value="test">Use test setting ({config.mcqChoiceColumns ?? 'Auto'})</option>
-                      <option value="auto">Auto (fit to width)</option>
-                      {#each choiceColumnCounts as count}<option value={count}>{count}</option>{/each}
-                    </select>
-                  </label>
-                {/if}
-                {#if swapFor === q.id}
-                  {@const matches = alternatives(q).slice(0, 12)}
-                  <div class="swap-list">
-                    {#if q.indicators?.length}
-                      <div class="swap-indicators">{#each q.indicators as id}<span title={indicatorCatalog.get(id) ? indicatorLabel(indicatorCatalog.get(id)!) : ''}>{id}</span>{/each}</div>
-                    {/if}
-                    {#each matches as match (match.question.id)}
-                      <button class="swap-option" onclick={() => swapQuestion(q, match.question)}
-                        onmouseenter={(e) => onPickerEnter(match.question, e)} onmouseleave={onPickerLeave}>
-                        <span class="swap-level" class:same={match.level === 'indicator'}>{match.level === 'indicator' ? match.shared.join(', ') : 'Same section'}</span>
-                        <span class="swap-body">{match.question.body}</span>
-                        <span class="swap-points">{questionPointValue(match.question)} pt{questionPointValue(match.question) === 1 ? '' : 's'}</span>
-                      </button>
-                    {:else}
-                      <p class="swap-empty">{q.indicators?.length || q.sectionId ? 'No other question has the same curricular outcome or section.' : 'Give this question a section or granular curricular outcomes in the Editor to find alternatives.'}</p>
-                    {/each}
-                  </div>
-                {/if}
+                <div class="sel-layout">
+                  <QuestionPointsControl question={q} {label} disabled={testEditor.transitioning}
+                    oncommit={(points, path) => testEditor.setQuestionPoints(questionsById.get(q.id) ?? q, points, path)} />
                   <div class="sel-space">
+                    <span class="sel-field-label">Answer space</span>
                     <div class="sel-space-control">
-                      <div class="sel-space-wrap">
-                        <label class="space-value">
+                      <label class="space-value">
                         <input
-                          type="number"
-                          min="0"
-                          max="20"
-                          step="0.5"
+                          type="number" min="0" max="20" step="0.5"
                           class:overridden={hasOverride(q.id)}
                           value={config.answerSpaceFill && usesFill ? undefined : getSpace(q.id)}
                           placeholder={config.answerSpaceFill && usesFill ? 'Fill' : undefined}
-                          oninput={(e) => {
-                            setSpace(q.id, e.currentTarget.value);
-                          }}
-                            aria-label="Answer space in centimeters"
-                            title="Answer space in centimeters"
-                          />
-                          <span class="space-unit" style:visibility={config.answerSpaceFill && usesFill ? 'hidden' : undefined}>cm</span>
-                        </label>
-                          <div class="space-buttons">
-                            <button
-                              class="space-adjust"
-                              onclick={() => {
-                                setSpace(q.id, Math.min(20, getSpace(q.id) + 0.5).toString());
-                              }}
-                              title="Increase answer space"
-                            >+</button>
-                            <button
-                              class="space-adjust"
-                              onclick={() => {
-                                setSpace(q.id, Math.max(0, getSpace(q.id) - 0.5).toString());
-                              }}
-                              title="Decrease answer space"
-                            >−</button>
-                          </div>
-                        </div>
-                      <div class="space-mode-buttons">
-                        <button
-                          class="space-fill"
-                          class:active={usesFill}
-                          aria-label="Fill remaining answer space"
-                          aria-pressed={usesFill}
-                          onclick={() => toggleVfill(q.id)}
-                          title={usesFill ? 'Use fixed spacing after this question' : `Expand the remaining space in the ${config.pageColumns === 2 ? 'column' : 'page'} after this question`}
-                        >
-                          <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-                            <path d="M5 2.5h6" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
-                            <path d="M5 13.5h6" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
-                            <path d="M8 4.2v7.6" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
-                            <path d="M6.3 10.1 8 11.8l1.7-1.7" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
-                          </svg>
-                        </button>
-                        <button
-                          class="space-break"
-                          class:active={hasPageBreak(q.id)}
-                          aria-pressed={hasPageBreak(q.id)}
-                          onclick={() => togglePageBreak(q.id)}
-                          title={`${hasPageBreak(q.id) ? 'Remove' : 'Insert'} ${config.pageColumns === 2 ? 'column' : 'page'} break after this question`}
-                        >
-                          <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-                            <path d="M4 2.5h5l3 3V13a1 1 0 0 1-1 1H4.8A1.8 1.8 0 0 1 3 12.2V4.3a1.8 1.8 0 0 1 1.8-1.8Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
-                            <path d="M9 2.5V6h3.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
-                            <path d="M2.5 8h11" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-dasharray="1.6 1.6"/>
-                          </svg>
-                        </button>
-                      </div>
+                          oninput={(e) => setSpace(q.id, e.currentTarget.value)}
+                          aria-label="Answer space in centimeters"
+                        />
+                        <span class="space-unit" style:visibility={config.answerSpaceFill && usesFill ? 'hidden' : undefined}>cm</span>
+                      </label>
+                      <button class="ghost tiny space-fill" class:active={usesFill} aria-label="Fill remaining answer space"
+                        aria-pressed={usesFill} onclick={() => toggleVfill(q.id)}>Fill</button>
+                      <button class="ghost tiny space-break" class:active={hasPageBreak(q.id)} aria-pressed={hasPageBreak(q.id)}
+                        aria-label={config.pageColumns === 2 ? 'Column break after this question' : 'Page break after this question'}
+                        onclick={() => togglePageBreak(q.id)}>Break</button>
                     </div>
                   </div>
-              </div>
+                  {#if Object.keys(config.choiceOverrides[q.id]?.choices ?? q.choices ?? {}).length >= 2}
+                    <label class="sel-choice-columns">
+                      Choice columns
+                      <select aria-label="Choice columns for question {selectedLabels.get(q.id) ?? i + 1}"
+                        value={config.mcqChoiceColumnOverrides?.[q.id] ?? 'test'}
+                        onchange={(e) => setChoiceColumns(q.id, e.currentTarget.value)}>
+                        <option value="test">Use test setting ({config.mcqChoiceColumns ?? 'Auto'})</option>
+                        <option value="auto">Auto (fit to width)</option>
+                        {#each choiceColumnCounts as count}<option value={count}>{count}</option>{/each}
+                      </select>
+                    </label>
+                  {/if}
+                </div>
+                <details class="sel-more">
+                  <summary aria-label="More actions for question {label}">More actions</summary>
+                  <div class="sel-secondary-actions">
+                    {#if selectedItems.length > 1}
+                      <button class="ghost tiny" data-move aria-label="Move question {label} up" disabled={!canMoveSelectedItem(contentIndex, -1)}
+                        onclick={() => moveSelectedItem(q.id, -1)}>↑ Move up</button>
+                      <button class="ghost tiny" data-move aria-label="Move question {label} down" disabled={!canMoveSelectedItem(contentIndex, 1)}
+                        onclick={() => moveSelectedItem(q.id, 1)}>↓ Move down</button>
+                    {/if}
+                    <button class="ghost tiny" onclick={() => addNarrative(q.id)} aria-label="Add narrative after question {label}">Add narrative</button>
+                    {#if getChoices(q)}
+                      <button class="ghost tiny" class:shuffled={!!config.choiceOverrides[q.id]}
+                        onclick={() => shuffleChoices(q)} title="Shuffle answer choice order">Shuffle choices</button>
+                    {/if}
+                    <button class="ghost tiny" class:active={swapFor === q.id} onclick={() => swapFor = swapFor === q.id ? null : q.id}
+                      aria-label="Swap question {label}" aria-expanded={swapFor === q.id}>Swap question</button>
+                    <button class="ghost tiny" aria-pressed={isBonusQuestion(q.id)} onclick={() => toggleBonusQuestion(q.id)}>Bonus</button>
+                    <button class="ghost tiny danger-text" aria-label="Remove question {label} from test" onclick={() => toggleQuestion(q.id)}>Remove</button>
+                  </div>
+                  {#if swapFor === q.id}
+                    {@const matches = alternatives(q).slice(0, 12)}
+                    <div class="swap-list">
+                      {#if q.indicators?.length}
+                        <div class="swap-indicators">{#each q.indicators as id}<span title={indicatorCatalog.get(id) ? indicatorLabel(indicatorCatalog.get(id)!) : ''}>{id}</span>{/each}</div>
+                      {/if}
+                      {#each matches as match (match.question.id)}
+                        <button class="swap-option" onclick={() => swapQuestion(q, match.question)}
+                          onmouseenter={(e) => onPickerEnter(match.question, e)} onmouseleave={onPickerLeave}>
+                          <span class="swap-level" class:same={match.level === 'indicator'}>{match.level === 'indicator' ? match.shared.join(', ') : 'Same section'}</span>
+                          <span class="swap-body">{match.question.body}</span>
+                          <span class="swap-points">{questionPointValue(match.question)} pt{questionPointValue(match.question) === 1 ? '' : 's'}</span>
+                        </button>
+                      {:else}
+                        <p class="swap-empty">{q.indicators?.length || q.sectionId ? 'No other question has the same curricular outcome or section.' : 'Give this question a section or granular curricular outcomes in the Editor to find alternatives.'}</p>
+                      {/each}
+                    </div>
+                  {/if}
+                </details>
+              </article>
               {/if}
             {/each}
           </div>
@@ -2447,7 +2441,7 @@ ${body}`;
         {/if}
       {/if}
       </div>
-    </div>
+    </aside>
   {/if}
 </div>
 {/if}
@@ -3085,283 +3079,173 @@ ${body}`;
 
   /* ── Selected Questions Section ────────────────────────────────── */
   .selected-list {
-    overflow-y: auto;
+    position: relative;
     flex: 1;
     min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 0.6rem;
+    overflow: auto;
+    padding: 0.65rem;
+    background: var(--bg-2);
+    container: selected-questions / inline-size;
   }
 
   .sel-group-label {
     display: flex;
     align-items: center;
-    justify-content: center;
-    margin: 6px 0 2px;
+    gap: 0.65rem;
+    margin: 0.25rem 0.1rem;
     color: var(--text-2);
-    font-family: 'Fira Code', monospace;
-    font-size: 9px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-size: 11px;
+    font-weight: 650;
   }
 
-  .sel-group-label::before,
   .sel-group-label::after {
     content: '';
     flex: 1;
     height: 1px;
-    background: color-mix(in srgb, var(--primary) 28%, var(--border));
-  }
-
-  .sel-group-label span {
-    padding: 0 8px;
-    line-height: 1;
+    background: var(--border);
   }
 
   .sel-item {
+    flex: 0 0 auto;
+    min-width: 0;
     display: grid;
-    grid-template-columns: 28px minmax(0, 1fr) auto;
-    grid-template-rows: auto auto;
-    align-items: stretch;
-    gap: 0;
-    padding: 0;
-    background: var(--bg-2);
-    border: 1px solid transparent;
-    border-radius: 4px;
-    font-size: 11px;
-    transition: border-color 0.1s, background 0.1s;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.65rem;
+    padding: 0.65rem 0.75rem;
+    background: var(--bg);
+    border: 1px solid var(--border-soft);
+    border-radius: var(--radius);
+    font-size: 13px;
   }
+
+  .sel-item:focus-within { border-color: var(--border); }
+
+  .sel-item.drag-over {
+    border-color: var(--primary);
+    background: color-mix(in srgb, var(--primary) 8%, var(--bg));
+  }
+
+  .sel-item.dragging { opacity: 0.5; }
 
   .sel-item-top {
     display: flex;
     align-items: center;
-    gap: 0.3rem;
-    padding: 4px 6px 3px 0;
-    grid-column: 2;
-  }
-
-  .sel-item:hover {
-    background: var(--bg-3);
-  }
-
-  .sel-item.drag-over {
-    border-color: var(--primary);
-    background: color-mix(in srgb, var(--primary) 8%, var(--bg-2));
-  }
-
-  .sel-item.dragging {
-    opacity: 0.5;
-  }
-
-  .sel-item.group-boundary {
-    position: relative;
+    gap: 0.4rem;
+    min-width: 0;
   }
 
   .drag-handle {
-    grid-column: 1;
-    grid-row: 1 / span 2;
     cursor: grab;
-    opacity: 0.55;
-    font-size: 16px;
-    color: var(--text-2);
     user-select: none;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    align-self: stretch;
-    min-height: 100%;
-    width: 100%;
-    background: color-mix(in srgb, var(--bg-3) 55%, transparent);
-    border-right: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
-    transition: opacity 150ms, color 150ms, background 150ms;
-  }
-
-  .sel-item:hover .drag-handle {
-    opacity: 0.9;
-    color: var(--text);
-    background: color-mix(in srgb, var(--primary) 10%, var(--bg-3));
+    color: var(--text-2);
+    line-height: 1;
   }
 
   .sel-num {
+    min-width: 1.75rem;
+    padding: 0.25rem 0.3rem;
+    text-align: center;
+    color: var(--text);
+    background: var(--bg-3);
+    border-radius: 5px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .sel-bonus { color: var(--text-2); font-size: 11px; white-space: nowrap; }
+
+  .sel-actions, .sel-secondary-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem;
+  }
+
+  .sel-item-top .sel-actions { margin-inline-start: auto; }
+
+  .sel-item .ghost.tiny {
+    min-height: 28px;
+    padding: 0.15rem 0.45rem;
+    font-size: 12px;
+  }
+
+  .sel-content { min-width: 0; }
+
+  .sel-body :global(.snippet) { font-size: 14px; line-height: 1.4; }
+
+  .sel-layout {
+    display: grid;
+    gap: 0.5rem;
+    padding: 0.55rem;
+    border-radius: 6px;
+    background: var(--bg-2);
+  }
+
+  .sel-space { display: grid; gap: 0.25rem; }
+
+  .sel-field-label, .sel-choice-columns {
     color: var(--text-2);
-    min-width: 14px;
-    text-align: right;
-    flex-shrink: 0;
-    font-size: 10px;
-    font-family: 'Fira Code', monospace;
-    line-height: 1;
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  .sel-space-control { display: flex; gap: 0.35rem; align-items: stretch; }
+
+  .space-value {
     display: flex;
     align-items: center;
-    margin-left: 4px;
+    margin: 0;
+    max-width: 6.5rem;
+    border: 1px solid var(--border-soft);
+    border-radius: 6px;
+    background: var(--bg);
   }
+
+  .space-value:focus-within { border-color: var(--focus); }
+  .space-value input {
+    width: 4rem;
+    min-width: 0;
+    padding: 0.2rem 0.35rem;
+    border: 0;
+    box-shadow: none;
+    background: transparent;
+    font-family: inherit;
+  }
+
+  .space-value input.overridden { color: var(--primary); font-weight: 650; }
+  .space-unit { padding-inline-end: 0.35rem; color: var(--text-2); }
+
+  .sel-item button[aria-pressed="true"] {
+    color: var(--primary);
+    background: color-mix(in srgb, var(--primary) 10%, var(--bg));
+    box-shadow: inset 0 0 0 1px var(--primary);
+  }
+
+  .sel-choice-columns { display: grid; gap: 0.25rem; margin: 0; }
+  .sel-choice-columns select { min-width: 0; padding: 0.25rem 0.35rem; background: var(--bg); }
+
+  .sel-more > summary {
+    cursor: pointer;
+    width: max-content;
+    max-width: 100%;
+    color: var(--text-2);
+    font-size: 12px;
+  }
+  .sel-more[open] > summary { margin-bottom: 0.45rem; }
 
   .picker-add { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; padding: .35rem 1rem; border-bottom: 1px solid var(--border); }
   .picker-add-status { flex-basis: 100%; font-size: 11px; color: var(--text-2); }
-  .narrative-label { margin-left: 4px; color: var(--primary); font-size: 10px; font-weight: 600; }
   .narrative-item { border-color: color-mix(in srgb, var(--primary) 25%, var(--border)); }
 
-  .sel-info {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    overflow: hidden;
-  }
-
-  .sel-body {
-    display: block;
-    width: 100%;
-    overflow: hidden;
-    white-space: nowrap;
-    font-family: 'Fira Code', monospace;
-    font-size: 10px;
-    color: var(--text);
-    min-width: 0;
-    -webkit-mask-image: linear-gradient(to right, black 0, black calc(100% - 18px), transparent 100%);
-    mask-image: linear-gradient(to right, black 0, black calc(100% - 18px), transparent 100%);
-  }
-
-  .sel-space {
-    display: flex;
-    align-items: stretch;
-    grid-column: 3;
-    grid-row: 1 / span 2;
-  }
-
-  .sel-space button,
-  .space-value {
-    border-radius: 3px;
-    box-shadow: inset 0 0 0 1px var(--border-soft);
-  }
-
-  .sel-space input {
-    border-radius: 3px 0 0 3px;
-    box-shadow: none;
-  }
-
-  .space-value {
-    display: flex;
-    align-items: stretch;
-    margin: 0;
-  }
-
-  .sel-space button:focus-visible,
-  .space-value:focus-within {
-    outline: 2px solid var(--primary);
-    outline-offset: -2px;
-  }
-
-  .sel-space-control {
-    display: flex;
-    align-items: stretch;
-    gap: 2px;
-  }
-
-  .sel-space-wrap {
-    display: flex;
-    align-items: stretch;
-    gap: 2px;
-  }
-
-  .space-mode-buttons {
-    display: flex;
-    align-items: stretch;
-    gap: 2px;
-  }
-
-  .sel-space-wrap input {
-    width: 28px;
-    padding: 2px 3px;
-    font-size: 10px;
-    text-align: right;
-    border: none;
-    background: transparent;
-    color: var(--text);
-    outline: none;
-  }
-
-  .sel-space-wrap input::-webkit-outer-spin-button,
-  .sel-space-wrap input::-webkit-inner-spin-button {
-    -webkit-appearance: none;
-    margin: 0;
-  }
-
-  .sel-space-wrap input[type=number] {
-    -moz-appearance: textfield;
-  }
-
-  .sel-space-wrap input.overridden {
-    color: var(--primary);
-    font-weight: 600;
-  }
-
-  .space-unit {
-    font-size: 10px;
-    color: var(--text-2);
-    white-space: nowrap;
-    align-self: center;
-    padding: 0 4px 0 1px;
-    display: flex;
-    align-items: center;
-  }
-
-  .space-buttons {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .space-adjust {
-    width: 22px;
-    flex: 1;
-    min-height: 22px;
-    padding: 0;
-    font-size: 8px;
-    font-weight: 600;
-    background: transparent;
-    color: var(--text-2);
-    border: none;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    transition: color 150ms, background 150ms;
-  }
-
-  .space-adjust:hover {
-    color: var(--text);
-  }
-
-  .space-adjust:active {
-    color: white;
-    background: var(--primary);
-  }
-
-  .space-fill,
-  .space-break {
-    width: 30px;
-    padding: 0;
-    border: none;
-    background: transparent;
-    color: var(--text-2);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    flex-shrink: 0;
-    transition: color 150ms, background 150ms;
-  }
-
-  .space-fill:hover,
-  .space-break:hover {
-    color: var(--text);
-  }
-
-  .space-fill.active,
-  .space-break.active {
-    color: white;
-    background: var(--primary);
+  @container selected-questions (min-width: 580px) {
+    .sel-item:not(.narrative-item) {
+      grid-template-columns: minmax(0, 1fr) minmax(12rem, 29%);
+      column-gap: 1rem;
+    }
+    .sel-item-top, .sel-more { grid-column: 1 / -1; }
+    .sel-layout { align-self: start; }
   }
 
   .number-input-wrap {
@@ -3434,32 +3318,6 @@ ${body}`;
     background: var(--primary);
   }
 
-  .sel-actions {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    padding: 3px 6px 4px 0;
-    grid-column: 2;
-    flex-shrink: 0;
-    flex-wrap: wrap;
-  }
-
-  .sel-choice-columns {
-    grid-column: 2 / -1;
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 4px 6px;
-    padding: 0 6px 5px 0;
-  }
-
-  .sel-choice-columns select {
-    max-width: 100%;
-    min-width: 0;
-    padding: 2px 4px;
-    font-size: inherit;
-  }
-
   .fill-toggle {
     min-width: 34px;
   }
@@ -3478,7 +3336,9 @@ ${body}`;
   .selected-footer {
     display: flex;
     gap: 0.5rem;
-    margin-top: 0.5rem;
+    flex-wrap: wrap;
+    padding: 0.45rem 0.65rem;
+    border-top: 1px solid var(--border-soft);
   }
 
   /* ── Picker Panel (Middle) ────────────────────────────────────── */
@@ -3552,13 +3412,15 @@ ${body}`;
   }
 
   .picker-expand {
-    display: grid;
-    place-items: center;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.3rem;
     flex-shrink: 0;
-    width: 44px;
     min-height: 44px;
     margin: 3px;
-    padding: 0;
+    padding: 0 0.5rem;
+    font-size: 12px;
     border: none;
     border-radius: 8px;
     background: transparent;
@@ -3604,12 +3466,19 @@ ${body}`;
   }
 
   .picker-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.35rem;
     flex-shrink: 0;
     padding: 0.5rem 1rem;
     font-size: 12px;
     color: var(--text-2);
     border-bottom: 1px solid var(--border);
   }
+
+  .review-equations { color: var(--danger); }
 
   .picker-section {
     display: flex;
@@ -4086,20 +3955,25 @@ ${body}`;
   }
 
   /* ── Preview Panel (Right) ────────────────────────────────────– */
-  .equation-notices {
-    flex-shrink: 0;
-    max-height: 30%;
-    overflow: auto;
-    padding: .35rem .75rem;
-    border-bottom: 1px solid var(--border);
+  .equation-notices { display: grid; gap: 0.4rem; margin-top: 0.55rem; }
+  .equation-notices details {
+    min-width: 0;
+    padding: 0.45rem 0.55rem;
+    border: 1px solid var(--border-soft);
+    border-radius: 6px;
+    background: var(--bg-2);
     font-size: 12px;
   }
-  .equation-notices details { padding: .2rem 0; }
-  .equation-notices summary { cursor: pointer; }
-  .equation-notices .overflowing summary { color: var(--danger); }
-  .equation-notices p { margin: .25rem 0 .25rem .8rem; }
-  .equation-actions { display: flex; flex-wrap: wrap; gap: .35rem; margin: .3rem 0 .15rem .8rem; }
-  .equation-actions [aria-pressed="true"] { border-color: var(--primary); color: var(--primary); }
+  .equation-notices .overflowing {
+    border-color: color-mix(in srgb, var(--danger) 44%, var(--border));
+    background: color-mix(in srgb, var(--danger) 7%, var(--bg));
+  }
+  .equation-notices summary { cursor: pointer; line-height: 1.45; }
+  .equation-notices summary span { margin-inline-start: 0.3rem; color: var(--text-2); }
+  .equation-notices .overflowing summary span { color: var(--danger); font-weight: 650; }
+  .equation-notices p { margin: 0.4rem 0 0; }
+  .equation-actions { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.4rem; }
+
   .preview-panel {
     flex: 1;
     display: flex;

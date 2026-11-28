@@ -116,9 +116,11 @@ try {
     await page.waitForSelector('.selected-list .sel-item');
     const selectedRows = () => page.$$eval('.selected-list .sel-item', rows => rows.length);
     assert.equal(await selectedRows(), 100, 'a 450-question test mounts one page');
+    await page.click('[aria-label="More actions for question 100"]');
     await page.click('[aria-label="Move question 100 down"]');
     await page.waitForSelector('.selected-list .sel-item:first-child[data-selected-id="q-00099"]');
     assert.match(await page.$eval('[aria-label="Selected item pages"]', el => el.textContent), /101–200 of 450/);
+    assert.equal(await page.evaluate(() => document.activeElement.closest('[data-selected-id]')?.dataset.selectedId), 'q-00099');
     await page.click('button[aria-label="Undo"]');
     await page.waitForSelector('.selected-list .sel-item:first-child[data-selected-id="q-00100"]');
     await page.click('[aria-label="Next selected page"]');

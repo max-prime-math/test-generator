@@ -63,6 +63,7 @@ try {
   assert.match(await page.$eval('.selected-section', el => el.textContent), /No questions selected yet/);
   await button('Browse questions');
   await page.type('.picker-search', 'Alpha');
+  await page.waitForSelector('button[title="Add all matching questions across pages to the test"]:enabled');
   await button('All');
   assert.equal(await activeTab(), 'picker-tab-browse', 'adding questions keeps Browse active');
   assert.match(await page.$eval('.picker-summary', el => el.textContent), /40 questions · 80 points/);
@@ -96,14 +97,19 @@ try {
   assert.equal(await activeTab(), 'picker-tab-selected');
   await page.setViewport({ width: 1440, height: 950 });
   const originalWidth = await page.$eval('.picker-panel', el => el.getBoundingClientRect().width);
-  await button('Expand question picker');
+  const firstVisibleSelection = () => page.$eval('.selected-list', list =>
+    [...list.querySelectorAll('[data-selected-id]')].find(card => card.offsetTop + card.offsetHeight > list.scrollTop)?.dataset.selectedId);
+  const originalFirstVisible = await firstVisibleSelection();
+  await button('Expand selected questions');
   assert.equal(await activeTab(), 'picker-tab-selected');
+  assert.equal(await firstVisibleSelection(), originalFirstVisible, 'expansion keeps the same question in view');
   assert.notEqual(await page.$eval('.build-tab .preview-panel', el => getComputedStyle(el).display), 'none');
   assert.equal(await page.$eval('.build-tab .preview-panel', el => getComputedStyle(el).filter), 'blur(5px)');
   assert.equal(await page.$eval('.build-tab .preview-panel', el => el.inert), true);
   assert.equal(await page.$eval('.settings-panel', el => getComputedStyle(el).display), 'none');
   assert.ok(await page.$eval('.picker-panel', el => el.getBoundingClientRect().width) > 1000);
   assert.equal(await page.$eval('.picker-panel', el => getComputedStyle(el).borderRadius), '14px');
+  assert.ok(await page.$eval('.selected-list .sel-item', el => getComputedStyle(el).gridTemplateColumns.split(' ').length === 2), 'expanded selected cards place layout controls beside the stem');
   assert.ok(await page.$('.picker-heading .picker-expand'), 'expand control belongs to the picker header');
   await page.screenshot({ path: '/tmp/test-generator-selected-controls.png' });
   await button('Browse');
@@ -118,7 +124,9 @@ try {
   await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
   await button('Expand question picker');
   assert.equal(await page.$eval('.picker-panel', el => getComputedStyle(el).animationName), 'none');
-  await button('Return to preview');
+  await page.focus('.picker-expand');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Expand question picker');
   await page.emulateMediaFeatures([]);
   await button('Selected (40)');
   await button('Hide questions');

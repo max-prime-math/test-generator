@@ -94,7 +94,7 @@ function roman(value: number): string {
   return result;
 }
 
-function partLabel(index: number, depth: number): string {
+export function partLabel(index: number, depth: number): string {
   if (depth <= 1) return String.fromCharCode(97 + index);
   if (depth === 2) return roman(index + 1);
   return String(index + 1);

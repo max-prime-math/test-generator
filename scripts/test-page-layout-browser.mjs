@@ -329,8 +329,8 @@ try {
 
   const equations = {
     near: `$ x + x + x + ${Array(7).fill('x^2').join(' + ')} = 0 $`,
-    moderate: `$ ${Array(10).fill('x^2').join(' + ')} = 0 $`,
-    wide: `$ ${Array(14).fill('x^2').join(' + ')} = 0 $`,
+    moderate: `$ ${Array(14).fill('x^2').join(' + ')} = 0 $`,
+    wide: `$ ${Array(17).fill('x^2').join(' + ')} = 0 $`,
   };
   const equationLayouts = await page.evaluate(async equations => {
     const { defaultTestConfig } = await import('/src/lib/types.ts');
@@ -382,7 +382,7 @@ try {
   }, equations);
   assert.deepEqual(equationLayouts.baseline, ['question:moderate', 'question:near', 'question:wide', 'solution:wide']);
   assert.deepEqual(equationLayouts.fixedOverflow, [], 'the three fixes clear the warnings when they fit');
-  assert.deepEqual(equationLayouts.tooWideToShrink, ['question:wide', 'solution:wide'], 'shrink keeps the warning when 90% is too small');
+  assert.deepEqual(equationLayouts.tooWideToShrink, ['question:wide', 'solution:wide'], 'shrink keeps the warning when 60% is too small');
   assert.deepEqual(equationLayouts.previewRegions, equationLayouts.regions, 'fixed items print in the same positions as preview');
   const regions = Object.fromEntries(equationLayouts.regions.map(({ id, ...rest }) => [id, rest]));
   for (const scope of ['question', 'solution']) {
@@ -396,42 +396,107 @@ try {
   await page.evaluate(async equations => {
     const { testEditor } = await import('/src/lib/test-editor.svelte.ts');
     const question = { id: 'equation-warning', body: equations.moderate, solution: equations.wide, points: 1, tags: [], createdAt: 1 };
+    const fitting = {
+      ...question, id: 'equation-fits', body: '$ x = 0 $', solution: '',
+      parts: { stem: 'Solve each part.', pointsMode: 'parts', items: [
+        { body: '$ x = 0 $', points: 1, parts: { stem: '', pointsMode: 'parts', items: [{ body: 'Check.', points: 0.5 }] } },
+        { body: 'Hidden part', points: 20, hidden: true },
+        { body: '$ x = 1 $', points: 1 },
+      ] },
+    };
     Object.assign(testEditor.config, {
       selectedIds: [], ownQuestions: [], orientation: 'portrait', pageColumns: 2, answerKeyColumns: 2,
       showAnswerKey: true, answerSpaceFill: false, answerSpace: 0,
     });
-    testEditor.addQuestions([question.id], [question]);
+    testEditor.addQuestions([question.id, fitting.id], [question, fitting]);
   }, equations);
+  const card = '[data-selected-id="equation-warning"]';
+  const notice = scope => `${card} [data-equation-scope="${scope}"]`;
   const noticeButton = (scope, text) =>
-    `::-p-xpath(//section[@aria-label="Equation layout"]//details[summary/strong="${scope} 1"]//button[normalize-space()="${text}" and not(@disabled)])`;
-  await page.waitForSelector(noticeButton('Question', 'Shrink to fit'), { visible: true });
-  await page.focus(noticeButton('Question', 'Shrink to fit'));
+    `::-p-xpath(//*[@data-selected-id="equation-warning"]//details[@data-equation-scope="${scope}"]//button[normalize-space()="${text}" and not(@disabled)])`;
+  const waitForMode = (scope, mode) => page.waitForFunction((selector, text) => {
+    const item = document.querySelector(selector);
+    return item?.closest('.equation-notices')?.getAttribute('aria-busy') === 'false'
+      && item.querySelector('summary [role="status"]')?.textContent.trim() === text;
+  }, {}, notice(scope), mode);
+  await page.click('#picker-tab-browse');
+  await page.waitForSelector('.review-equations', { visible: true });
+  await page.click('.review-equations');
+  await page.waitForSelector(noticeButton('question', 'Shrink to fit'), { visible: true });
+  assert.equal(await page.$('.preview-panel .equation-notices'), null);
+  assert.equal(await page.$('[data-selected-id="equation-fits"] .equation-notices'), null);
+  await page.click('[aria-label="Expand selected questions"]');
+  await page.waitForSelector('.picker-expanded ' + card, { visible: true });
+  await page.focus(noticeButton('question', 'Shrink to fit'));
   await page.keyboard.press('Enter');
-  await page.waitForFunction(() => document.querySelector('.equation-notices')?.textContent.includes('Shrink to fit applied'));
+  await waitForMode('question', 'Shrink to fit');
+  await page.click('[aria-label="Return to preview"]');
   await page.click('button[aria-label="Undo"]');
-  await page.waitForSelector(noticeButton('Question', 'Add a line break in Editor'), { visible: true });
+  await page.waitForSelector(noticeButton('question', 'Add a line break in Editor'), { visible: true });
   await page.click('button[aria-label="Redo"]');
-  await page.waitForFunction(() => document.querySelector('.equation-notices')?.textContent.includes('Shrink to fit applied'));
-  await page.click(noticeButton('Solution', 'Full width'));
-  await page.waitForFunction(() => document.querySelector('.equation-notices')?.textContent.includes('Full width applied'));
+  await waitForMode('question', 'Shrink to fit');
+  await page.click(noticeButton('solution', 'Full width'));
+  await waitForMode('solution', 'Full width');
   await page.reload({ waitUntil: 'networkidle0' });
-  await page.waitForFunction(() => document.querySelector('.equation-notices')?.textContent.includes('Full width applied'));
-  await page.click(noticeButton('Solution', 'Reset'));
-  await page.waitForSelector(noticeButton('Solution', 'Add a line break in Editor'), { visible: true });
-  await page.click(noticeButton('Solution', 'Add a line break in Editor'));
+  await page.click('#picker-tab-selected');
+  await waitForMode('solution', 'Full width');
+  await page.click(notice('solution') + ' summary');
+  await page.click(noticeButton('solution', 'Reset'));
+  await page.waitForSelector(noticeButton('solution', 'Add a line break in Editor'), { visible: true });
+  await page.click(noticeButton('solution', 'Add a line break in Editor'));
   const solutionField = 'textarea[aria-label="Solution"]';
   await page.waitForSelector(solutionField, { visible: true });
   assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Solution');
   assert.match(await page.$eval('.equation-hint', hint => hint.textContent), /followed by a newline/);
   await page.$eval(solutionField, field => field.select());
-  const splitEquation = equations.wide.replace(/((?:x\^2 \+ ){6}x\^2) \+ /, '$1 \\\n + ');
+  const splitEquation = equations.wide.replace(/((?:x\^2 \+ ){7}x\^2) \+ /, '$1 \\\n + ');
   await page.keyboard.sendCharacter(splitEquation);
   await page.click('::-p-text(Save for this test)');
-  await page.waitForFunction(() => {
-    const notices = document.querySelector('.equation-notices[aria-busy="false"]');
-    return notices?.textContent.includes('Shrink to fit applied') && !notices.textContent.includes('Solution 1');
+  await waitForMode('question', 'Shrink to fit');
+  assert.equal(await page.$(notice('solution')), null);
+
+  const editPoints = async (selector, value) => {
+    await page.waitForSelector(selector, { visible: true });
+    await page.$eval(selector, input => { input.focus(); input.select(); });
+    await page.keyboard.type(value);
+    await page.keyboard.press('Enter');
+  };
+  const partsCard = '[data-selected-id="equation-fits"]';
+  await page.click(`${partsCard} summary[aria-label^="Part points for question 2"]`);
+  const partPoints = 'input[aria-label="Points for question 2 part (a)(i)"]';
+  await editPoints(partPoints, '2');
+  assert.match(await page.$eval(partsCard, item => item.textContent), /4 total/);
+  await page.click('button[aria-label="Undo"]');
+  assert.equal(await page.$eval(partPoints, input => input.value), '0.5');
+  assert.match(await page.$eval(partsCard, item => item.textContent), /2\.5 total/);
+
+  const bankQuestion = await page.evaluate(async () => {
+    const { bank } = await import('/src/lib/bank.svelte.ts');
+    const { testEditor } = await import('/src/lib/test-editor.svelte.ts');
+    const question = bank.add({ body: 'Explain your reasoning.', points: 1, tags: [] });
+    testEditor.addQuestions([question.id]);
+    return { bankId: question.id, testId: testEditor.config.selectedIds.at(-1) };
   });
-  console.log('Page layout passed: column flow, question grouping, answer space, MCQ controls, equation warnings and fixes in preview and PDF, and persistence.');
+  const questionPoints = `[data-selected-id="${bankQuestion.testId}"] input[aria-label="Points for question 3"]`;
+  await editPoints(questionPoints, '2.5');
+  await editPoints(questionPoints, '-1');
+  assert.match(await page.$eval('.points-error', error => error.textContent), /zero or more/);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.$eval(questionPoints, input => input.value), '2.5');
+  assert.deepEqual(await page.evaluate(async ({ bankId, testId }) => {
+    const { bank } = await import('/src/lib/bank.svelte.ts');
+    const { testEditor } = await import('/src/lib/test-editor.svelte.ts');
+    return {
+      bankPoints: bank.questions.find(q => q.id === bankId)?.points,
+      testPoints: testEditor.config.ownQuestions.find(q => q.id === testId)?.points,
+      saved: await testEditor.flush(),
+    };
+  }, bankQuestion), { bankPoints: 1, testPoints: 2.5, saved: true });
+  await page.reload({ waitUntil: 'networkidle0' });
+  await page.click('#picker-tab-selected');
+  await page.waitForSelector(questionPoints, { visible: true });
+  assert.equal(await page.$eval(questionPoints, input => input.value), '2.5');
+  console.log('Page layout passed: column flow, question grouping, card-local points and equation fixes, PDF, and persistence.');
 } finally {
   await browser?.close();
   await server.close();

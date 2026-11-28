@@ -9,6 +9,7 @@ import { readTestAssets } from './test-assets';
 import { imageStore } from './image-store.svelte';
 import { activeHistoryGroup, JsonHistory } from './document-history.svelte';
 import { createId } from './id';
+import { questionPartsPointTotal } from './question-format';
 
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 
@@ -482,6 +483,34 @@ class TestEditor {
     this.config.ownQuestions = TestEditor.ownFor(this.config.selectedIds, [question, ...(this.config.ownQuestions ?? [])]);
     this.checkpoint();
     return true;
+  }
+
+  /** Score the test's copy without changing its shuffled choices or the bank question. */
+  setQuestionPoints(question: Question, points: number, path: readonly number[] = []): boolean {
+    if (!Number.isFinite(points) || points < 0 || this.transitioning || !this.config.selectedIds.includes(question.id)) return false;
+    const changed = copy(question);
+    if (path.length) {
+      if (changed.parts?.pointsMode !== 'parts') return false;
+      let parts = changed.parts;
+      for (const [depth, index] of path.entries()) {
+        const part = parts.items[index];
+        if (!part || part.hidden) return false;
+        if (depth === path.length - 1) {
+          if (part.points === points) return true;
+          part.points = points;
+        } else {
+          if (!part.parts) return false;
+          parts = part.parts;
+        }
+      }
+      changed.points = questionPartsPointTotal(changed.parts);
+    } else {
+      if (changed.parts?.pointsMode === 'parts') return false;
+      if (changed.points === points) return true;
+      changed.points = points;
+    }
+    changed.updatedAt = Date.now();
+    return this.setOwnQuestion(changed, true);
   }
 
   /**

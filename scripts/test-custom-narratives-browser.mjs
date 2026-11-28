@@ -60,6 +60,7 @@ try {
   await page.$$eval('input[aria-label="Include question in test"]', inputs => inputs.forEach(input => input.click()));
   await page.click('#picker-tab-selected');
   await page.waitForFunction(() => document.querySelectorAll('.sel-num').length === 3);
+  await page.click('[aria-label="More actions for question 1"]');
   await page.click('[aria-label="Add narrative after question 1"]');
   await page.waitForSelector('textarea[aria-label="Narrative"]');
   const passage = '*For the next questions:*\n\nEvaluate $x^2 + 2 x + 1$ using the table.\n\n#table(columns: 2, [x], [y], [1], [4])\n#context [#metadata("passage")<test-flow>]';
@@ -150,7 +151,8 @@ try {
   await page.click('#picker-tab-selected');
   await page.waitForFunction(() => document.querySelectorAll('.narrative-item').length === 2);
   assert.deepEqual(await flow(), ['narrative', '1', 'narrative', '2', '3'], 'saved test retains narrative positions');
-  await page.click('[aria-label="Remove from test"], [title="Remove from test"]');
+  await page.click('[aria-label="More actions for question 1"]');
+  await page.click('[aria-label="Remove question 1 from test"]');
   assert.equal((await page.$$('.narrative-item')).length, 2, 'removing a question retains its narrative');
   await page.$$eval('[aria-label="Remove narrative"]', buttons => buttons[1].click());
   assert.equal((await page.$$('.narrative-item')).length, 1);

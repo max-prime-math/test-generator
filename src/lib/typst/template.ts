@@ -516,6 +516,7 @@ export function displayMathRules(config: Pick<TestConfig, 'flushLeftMath'>): str
 }
 
 export const EQUATION_OVERFLOW_SELECTOR = '<tg-equation-overflow>';
+export const MIN_EQUATION_SCALE_PERCENT = 60;
 export type EquationScope = 'question' | 'solution';
 export interface EquationOverflow { id: string; scope: EquationScope }
 
@@ -530,7 +531,7 @@ const EQUATION_LAYOUT_DEFINITION = `#let tg-display-equation(it, indent: false, 
   let available = size.width - inset
   let width = measure(box(it)).width
   let overflowing = width > available + 0.1pt
-  let fit = if shrink and overflowing and available >= 0.9 * width { available / width } else { 1 }
+  let fit = if shrink and overflowing and available >= ${MIN_EQUATION_SCALE_PERCENT / 100} * width { available / width } else { 1 }
   if overflowing and fit == 1 { warning }
   pad(left: inset, if fit < 1 { scale(x: fit * 100%, y: fit * 100%, reflow: true, it) } else { it })
 })
