@@ -1195,17 +1195,30 @@
     return overviewSort !== column ? '' : overviewSortDirection === 'asc' ? ' ↑' : ' ↓';
   }
 
-  let overviewTitle = $state<{ anchor: HTMLElement; text: string; left: number; top: number } | null>(null);
+  let overviewTitle = $state<{
+    anchor: HTMLElement;
+    assessmentId: string;
+    text: string;
+    expansion: { left: number; top: number } | null;
+  } | null>(null);
 
-  function showOverviewTitle(anchor: HTMLElement, title: string) {
-    const bounds = (anchor.closest('th') ?? anchor).getBoundingClientRect();
-    const tooltipWidth = Math.min(360, window.innerWidth - 16);
-    overviewTitle = {
-      anchor,
-      text: title,
-      left: Math.max(8, Math.min(bounds.left, window.innerWidth - tooltipWidth - 8)),
-      top: bounds.top,
-    };
+  function showOverviewTitle(anchor: HTMLElement) {
+    const heading = anchor.closest('th');
+    const assessmentId = heading?.dataset.assessmentId;
+    const title = heading?.querySelector<HTMLElement>('.assessment-column-title');
+    if (!heading || !assessmentId || !title) return;
+
+    let expansion = null;
+    if (title.scrollWidth > title.clientWidth) {
+      const bounds = heading.getBoundingClientRect();
+      const fullWidth = bounds.width + title.scrollWidth - title.clientWidth;
+      const width = Math.min(Math.ceil(fullWidth), window.innerWidth - 16);
+      expansion = {
+        left: Math.max(8, Math.min(bounds.left, window.innerWidth - width - 8)),
+        top: bounds.top,
+      };
+    }
+    overviewTitle = { anchor, assessmentId, text: title.textContent ?? '', expansion };
   }
 
   function handleOverviewPointerMove(event: PointerEvent) {
@@ -1213,9 +1226,8 @@
     const cell = (event.target as Element).closest<HTMLTableCellElement>('th, td');
     const table = event.currentTarget as HTMLTableElement;
     const heading = cell?.colSpan === 1 ? table.tHead?.rows[0]?.cells[cell.cellIndex] : undefined;
-    const title = heading?.dataset.assessmentTitle;
-    if (!heading || title === undefined) hideOverviewTitle();
-    else if (overviewTitle?.anchor.closest('th') !== heading) showOverviewTitle(heading, title);
+    if (!heading?.dataset.assessmentId) hideOverviewTitle();
+    else if (overviewTitle?.anchor.closest('th') !== heading) showOverviewTitle(heading);
   }
 
   function hideOverviewTitle(anchor?: HTMLElement) {
@@ -1223,7 +1235,7 @@
   }
 
   function updateOverviewTitle() {
-    if (overviewTitle?.anchor.matches(':focus-visible')) showOverviewTitle(overviewTitle.anchor, overviewTitle.text);
+    if (overviewTitle?.anchor.matches(':focus-visible')) showOverviewTitle(overviewTitle.anchor);
     else hideOverviewTitle();
   }
 
@@ -2091,10 +2103,11 @@
                 <th aria-sort={overviewAriaSort('name')}><button class="overview-column" onclick={() => sortOverview('name')} title="Sort by student name">Student{overviewSortIndicator('name')}</button></th>
                 <th aria-sort={overviewAriaSort('total')}><button class="overview-column" onclick={() => sortOverview('total')} title="Sort by final grade">Total{overviewSortIndicator('total')}</button></th>
                 {#each overviewAssessments as assessment (assessment.id)}
-                  <th aria-sort={overviewAriaSort(assessment.id)} data-assessment-title={assessment.savedTestName}>
+                  <th aria-sort={overviewAriaSort(assessment.id)} data-assessment-id={assessment.id}
+                    class:title-highlighted={overviewTitle?.assessmentId === assessment.id}>
                     <button class="overview-column assessment-column" onclick={() => sortOverview(assessment.id)}
                       onfocus={event => {
-                        if (event.currentTarget.matches(':focus-visible')) showOverviewTitle(event.currentTarget, assessment.savedTestName);
+                        if (event.currentTarget.matches(':focus-visible')) showOverviewTitle(event.currentTarget);
                       }}
                       onblur={event => hideOverviewTitle(event.currentTarget)}><span class="assessment-column-title">{assessment.savedTestName}</span>{#if overviewSort === assessment.id}<span aria-hidden="true">{overviewSortIndicator(assessment.id)}</span>{/if}</button>
                   </th>
@@ -2141,9 +2154,10 @@
             </tfoot>
           </table>
         </div>
-        {#if overviewTitle}
-          <div class="overview-title-tooltip" use:portal aria-hidden="true"
-            style:left={`${overviewTitle.left}px`} style:top={`${overviewTitle.top}px`}>{overviewTitle.text}</div>
+        {#if overviewTitle?.expansion}
+          <div class="overview-title-expansion" class:keyboard-focus={overviewTitle.anchor.matches(':focus-visible')}
+            use:portal aria-hidden="true"
+            style:--title-left={`${overviewTitle.expansion.left}px`} style:top={`${overviewTitle.expansion.top}px`}><span>{overviewTitle.text}</span>{#if overviewSort === overviewTitle.assessmentId}<span>{overviewSortIndicator(overviewTitle.assessmentId)}</span>{/if}</div>
         {/if}
       </section>
 
@@ -4240,7 +4254,8 @@
   .score-grid th:hover,
   .score-grid td:hover,
   .score-grid th:focus-within,
-  .score-grid td:focus-within { background: var(--bg-3); }
+  .score-grid td:focus-within,
+  .score-grid thead th.title-highlighted { background: var(--bg-3); }
   :is(.score-grid, .grading-grid) .class-summary > :is(th, td) { background: var(--bg-2); border-top: 2px solid var(--border); font-weight: 600; }
   .class-summary th { text-align: left; }
   .summary-cell { width: 100%; border: 0; border-radius: 0; box-shadow: none; background: transparent; text-align: inherit; font-weight: inherit; }
@@ -4253,20 +4268,26 @@
   .overview-column { width: 100%; border-radius: 0; box-shadow: none; background: transparent; text-align: inherit; }
   .assessment-column { display: flex; align-items: center; gap: 4px; }
   .assessment-column-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .overview-title-tooltip {
+  .overview-title-expansion {
     position: fixed;
     z-index: 40;
-    max-width: min(360px, calc(100vw - 16px));
-    padding: 6px 10px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--bg);
+    left: var(--title-left);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: max-content;
+    max-width: calc(100vw - var(--title-left) - 8px);
+    padding: 8px 10px;
+    border-right: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-3);
     color: var(--text);
-    box-shadow: 0 4px 12px rgb(0 0 0 / 20%);
     font-size: 13px;
+    font-weight: 500;
     overflow-wrap: anywhere;
     pointer-events: none;
   }
+  .overview-title-expansion.keyboard-focus { outline: 2px solid var(--primary); outline-offset: -2px; }
   .student-picker-menu span { white-space: normal; overflow-wrap: anywhere; }
   .grading-grid .state-column, .grading-grid .score-state { position: sticky; right: 0; width: 1%; min-width: 124px; max-width: 124px; z-index: 2; box-sizing: border-box; }
   .grading-grid .score-state { text-align: center; }

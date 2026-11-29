@@ -69,7 +69,7 @@ try {
     await page.$eval('.score-grid-wrap', wrap => wrap.scrollLeft = 0);
     await frames();
     if (width === 1440) {
-      const tooltip = '.overview-title-tooltip';
+      const expansion = '.overview-title-expansion';
       const first = '.score-grid thead th:nth-child(3) button';
       const second = '.score-grid thead th:nth-child(4) button';
       const hoverCell = async selector => {
@@ -81,28 +81,40 @@ try {
       };
       await page.mouse.move(0, 0);
       await hoverCell(first);
-      await page.waitForSelector(tooltip, { visible: true });
-      assert.equal(await page.$eval(tooltip, el => el.textContent), 'Assessment 0: Applications of quadratic functions and equations');
+      await page.waitForSelector(expansion, { visible: true });
+      assert.equal(await page.$eval(expansion, el => el.textContent), 'Assessment 0: Applications of quadratic functions and equations');
+      const expandedHeading = await page.$eval(expansion, el => {
+        const heading = document.querySelector('.score-grid th.title-highlighted').getBoundingClientRect();
+        const bounds = el.getBoundingClientRect();
+        return {
+          alignsWithHeading: bounds.left === heading.left && bounds.height === heading.height,
+          growsToFit: bounds.width > heading.width && el.scrollWidth <= el.clientWidth,
+          square: getComputedStyle(el).borderRadius === '0px',
+        };
+      });
+      assert.deepEqual(expandedHeading, { alignsWithHeading: true, growsToFit: true, square: true });
       await hoverCell(second);
-      await page.waitForFunction(selector => document.querySelector(selector)?.textContent === 'Assessment 1', {}, tooltip);
-      assert.equal(await page.$eval(tooltip, el => el.textContent), 'Assessment 1');
-      assert.equal((await page.$$(tooltip)).length, 1, 'moving across the headings replaces the tooltip');
+      await page.waitForSelector('.score-grid th:nth-child(4).title-highlighted');
+      assert.equal(await page.$(expansion), null, 'the short heading is highlighted in place');
       await hoverCell('.score-grid tbody tr:nth-child(4) td:nth-child(3)');
-      await page.waitForFunction(selector => document.querySelector(selector)?.textContent.startsWith('Assessment 0:'), {}, tooltip);
+      await page.waitForFunction(selector => document.querySelector(selector)?.textContent.startsWith('Assessment 0:'), {}, expansion);
       const headingTop = await page.$eval(first, button => button.closest('th').getBoundingClientRect().top);
-      const titleTop = () => page.$eval(tooltip, title => title.getBoundingClientRect().top);
+      const titleTop = () => page.$eval(expansion, title => title.getBoundingClientRect().top);
       assert.equal(await titleTop(), headingTop, 'hovering a score cell reveals the title in the heading row');
       await hoverCell('.score-grid tbody tr:nth-child(7) td:nth-child(3)');
       assert.equal(await titleTop(), headingTop, 'moving down the column keeps the reveal in the same place');
       await hoverCell('.score-grid tbody tr:nth-child(4) td:nth-child(4)');
-      await page.waitForFunction(selector => document.querySelector(selector)?.textContent === 'Assessment 1', {}, tooltip);
+      await page.waitForSelector('.score-grid th:nth-child(4).title-highlighted');
+      assert.equal(await page.$(expansion), null, 'hovering below a short heading highlights its cell');
+      assert.notEqual(await page.$eval(second, button => getComputedStyle(button.closest('th')).backgroundColor),
+        await page.$eval(first, button => getComputedStyle(button.closest('th')).backgroundColor));
       await hoverCell('.score-grid tbody tr:nth-child(4) td:nth-child(2)');
-      await page.waitForSelector(tooltip, { hidden: true });
+      await page.waitForSelector('.score-grid th.title-highlighted', { hidden: true });
       await page.focus('.score-grid thead th:nth-child(2) button');
       await page.keyboard.press('Tab');
-      assert.equal(await page.$eval(tooltip, el => el.textContent), 'Assessment 0: Applications of quadratic functions and equations');
+      assert.equal(await page.$eval(`${expansion}.keyboard-focus`, el => el.textContent), 'Assessment 0: Applications of quadratic functions and equations');
       await page.keyboard.press('Escape');
-      await page.waitForSelector(tooltip, { hidden: true });
+      await page.waitForSelector(expansion, { hidden: true });
       await page.$eval(first, el => el.blur());
     }
     await page.$eval('.work-area', pane => pane.scrollTo({ top: pane.scrollHeight, behavior: 'instant' }));
@@ -148,14 +160,14 @@ try {
       const x = rightOfFrozen + 12;
       const cell = document.elementFromPoint(x, y)?.closest('td');
       const heading = cell && footer.closest('table').tHead.rows[0].cells[cell.cellIndex];
-      return { x, y, title: heading?.dataset.assessmentTitle, headingTop: heading?.getBoundingClientRect().top };
+      return { x, y, title: heading?.querySelector('.assessment-column-title')?.textContent, headingTop: heading?.getBoundingClientRect().top };
     });
     assert.ok(summaryCell.title, 'a horizontally scrolled assessment footer cell is visible');
     await page.mouse.move(summaryCell.x, summaryCell.y);
-    await page.waitForFunction(title => document.querySelector('.overview-title-tooltip')?.textContent === title, {}, summaryCell.title);
-    assert.equal(await page.$eval('.overview-title-tooltip', title => title.getBoundingClientRect().top), summaryCell.headingTop,
+    await page.waitForFunction(title => document.querySelector('.overview-title-expansion')?.textContent === title, {}, summaryCell.title);
+    assert.equal(await page.$eval('.overview-title-expansion', title => title.getBoundingClientRect().top), summaryCell.headingTop,
       'hovering the summary row reveals the title in the sticky heading after scrolling both axes');
   }
   assert.deepEqual(errors, []);
-  console.log('Overview scrolling passed: uniform columns, title tooltips, local horizontal scrolling, stable page height, and frozen headers.');
+  console.log('Overview scrolling passed: uniform columns, heading highlights and expansions, local horizontal scrolling, stable page height, and frozen headers.');
 } finally { await browser?.close(); await server.close(); }
