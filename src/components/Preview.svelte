@@ -935,7 +935,8 @@
       {/if}
       <div class="svg-scroll" class:stale={compiling || !!errorMsg} aria-busy={compiling} bind:this={scrollEl}>
         <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div class="svg-page" style="zoom: {effectiveZoom}" ondblclick={findQuestion} onkeydown={findQuestion} onclick={findQuestion}>
+        <div class="svg-page" style:zoom={effectiveZoom} style:--preview-zoom={effectiveZoom}
+          ondblclick={findQuestion} onkeydown={findQuestion} onclick={findQuestion}>
           {@html svgResult}
         </div>
       </div>
@@ -1260,12 +1261,13 @@
   }
 
   .svg-page :global([data-preview-id]) { pointer-events: none; }
-  .svg-page :global([data-preview-id] > rect) { fill: transparent; pointer-events: none; }
+  .svg-page :global([data-preview-id] > rect) { fill: none; pointer-events: none; }
   .svg-page :global([data-preview-id]:focus-visible > rect),
   .svg-page :global([data-preview-located] > rect) {
-    fill: color-mix(in srgb, var(--primary) 17%, transparent);
     stroke: var(--primary);
-    stroke-width: 0.8px;
+    /* SVG transforms and the preview's CSS zoom scale strokes independently. */
+    vector-effect: non-scaling-stroke;
+    stroke-width: calc(1px / var(--preview-zoom, 1));
   }
 
   .status {

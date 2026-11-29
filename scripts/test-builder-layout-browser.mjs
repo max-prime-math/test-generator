@@ -114,6 +114,14 @@ try {
   await page.waitForSelector(previewRegion('question', 'q30'));
   await page.click('[data-selected-id="q30"] .sel-body', { clickCount: 2 });
   await page.waitForSelector(`${previewRegion('question', 'q30')}[data-preview-located]`);
+  const highlight = await page.$eval('[data-preview-located] > rect', rect => {
+    const style = getComputedStyle(rect);
+    const zoom = Number(getComputedStyle(rect.closest('.svg-page')).zoom);
+    return { fill: style.fill, vectorEffect: style.vectorEffect, width: parseFloat(style.strokeWidth) * zoom };
+  });
+  assert.equal(highlight.fill, 'none');
+  assert.equal(highlight.vectorEffect, 'non-scaling-stroke');
+  assert.ok(Math.abs(highlight.width - 1) < 0.01, 'jump highlight is one screen pixel wide');
   await page.waitForFunction(() => document.querySelector('.svg-scroll').scrollTop > 500);
   await button('Browse');
   await page.click(`${previewRegion('question', 'q30')} > rect`, { clickCount: 2 });
