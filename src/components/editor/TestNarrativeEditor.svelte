@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import { testNarrativeEditor } from '../../lib/editor/test-narrative-edit.svelte';
   import { newDraft } from '../../lib/editor/editor-model';
+  import { editorSaveKey } from '../../lib/editor/editor-shortcuts';
   import MarkupEditor from './MarkupEditor.svelte';
   import QuestionPreview from './QuestionPreview.svelte';
   import EditorPanes, { type EditorPanel } from './EditorPanes.svelte';
@@ -21,14 +22,15 @@
     testNarrativeEditor.cancel();
   }
   function keydown(event: KeyboardEvent) {
-    if (active && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && !document.querySelector('[aria-modal="true"]')) {
+    if (active && editorSaveKey(event) && event.key.toLowerCase() === 's' && !document.querySelector('[aria-modal="true"]')) {
       event.preventDefault();
-      testNarrativeEditor.save();
+      event.stopPropagation();
+      if (!event.repeat) testNarrativeEditor.save();
     }
   }
 </script>
 
-<svelte:window onkeydown={keydown} />
+<svelte:window onkeydowncapture={keydown} />
 {#snippet write()}
   {#if session}
     <div class="narrative-form">

@@ -7,9 +7,9 @@ The **Editor** is where questions are written, imported and changed. The **Bank*
 
 ## Layout
 
-- **Questions** on the left: search, drafts, the Recycle bin, and the bank.
-- **Write** in the middle: the question form.
-- **Preview** on the right: a live render of the question and its solution.
+- **Write** gives you separate **Question** and **Solution** fields. **Question details** holds tags and curriculum placement.
+- **Preview** shows the typeset question and points. Switch between **Student** and **Answer key** to check each version.
+- **Questions** opens the navigator for search, drafts, the Recycle bin, and the bank. TestGen remembers whether you keep it open.
 
 Drag the grips at the top of the dividers beside **Questions** and **Preview** to resize them.
 With a divider focused, use the arrow keys to adjust it or Enter to restore the default width.
@@ -17,7 +17,7 @@ Double-clicking also restores the default. On narrow screens, use **Questions**,
 and **Preview** to switch panels.
 
 **Text size** in **Write** changes the size of the source text. TestGen remembers your text size
-and pane widths in this browser. Drag a text box's lower corner to change its height.
+and pane widths in this browser. Drag a source field's lower corner to change its height.
 
 The toolbar has **+ New Question**, **Bulk Entry / Import**, **Image library**, **Duplicate**, **Delete draft** (or **Close** for an unchanged bank question), **Save**, and **Save & New**.
 
@@ -35,7 +35,7 @@ The toolbar has **+ New Question**, **Bulk Entry / Import**, **Image library**, 
 | Shared narrative / instructions | Text shared by several questions, such as a passage or a set of instructions. Choose one, or **New shared narrative** to create one. A question imported with its own narrative shows it as **Inline narrative**. On a test, questions in a row with the same narrative print it once, lettered under one number. |
 | Recovered graph source | Graph code recovered during import, when present. |
 
-The preview updates as you type. If the source has an error, the preview reports it and keeps the last good render; you can still save.
+The preview updates as you type. If the source has an error, the preview reports it and keeps the last good render for the selected view. When TestGen can locate a delimiter error in the question or solution, a button takes you to that source line.
 
 Open the question in the display window to present it while you work. The presentation follows
 your edits as you type. If the source has an error, the display window holds its last successful
@@ -59,18 +59,26 @@ into ordinary Typst text.
 
 **Save** writes the question to the bank and leaves it open. **Save & New** saves and starts a new question with the defaults below.
 
-A new question has a **Save to** menu beside its heading when you have more than one bank. It starts on the open bank; choose another bank to save there without switching. The question's pictures and class go with it, and a shared narrative is saved as the question's own text. If the other bank already has a different picture with the same name, the save stops and asks you to rename the picture first. The Editor remembers your choice for the next new question. A question saved to another bank closes after saving, since only the open bank's questions can be edited.
+Choose a **Question bank** in **Question details** to save to another bank without switching. The toolbar shows the destination. The question's pictures and class go with it, and a shared narrative is saved as the question's own text. If the other bank already has a different picture with the same name, the save stops and asks you to rename the picture first. The Editor remembers your choice for the next new question. A question saved to another bank closes after saving, since only the open bank's questions can be edited.
 
 ### New-Question Defaults
 
 **New-question defaults** sets the class, unit, section, points and tags for new questions. Use it when writing a run of questions for the same section. It doesn't change existing questions.
 
-### Keyboard Shortcuts
+### Keyboard Shortcuts and Vim Mode
+
+Open **Settings → Editor** for the shortcut reference and Vim commands. Typst syntax
+highlighting is on by default and can be turned off there. Vim mode is optional and starts
+each newly opened source field in Normal mode. Press **i** to type and **Esc** to return
+to Normal mode. Both preferences are saved in this browser.
 
 | Key | Action |
 |---|---|
-| Ctrl/Cmd+Enter | Save & New |
-| Ctrl/Cmd+S | Save |
+| Ctrl/Cmd+Enter | Save & New when editing the bank |
+| Ctrl/Cmd+S | Save to the current bank or test |
+| Ctrl/Cmd+F | Find in the focused source field |
+| Ctrl/Cmd+/ | Toggle a line comment in the focused source field |
+| Ctrl/Cmd+Z or Ctrl/Cmd+Shift+Z | Undo or redo a source edit |
 
 ## Drafts and the Recycle Bin
 

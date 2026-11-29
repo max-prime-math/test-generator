@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
 import { createServer } from 'vite';
+import { replaceSource } from './typst-source-browser.mjs';
 
 const server = await createServer({ server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' });
 await server.listen();
@@ -453,13 +454,12 @@ try {
   await page.click(noticeButton('solution', 'Reset'));
   await page.waitForSelector(noticeButton('solution', 'Add a line break in Editor'), { visible: true });
   await page.click(noticeButton('solution', 'Add a line break in Editor'));
-  const solutionField = 'textarea[aria-label="Solution"]';
+  const solutionField = '.cm-content[aria-label="Solution"]';
   await page.waitForSelector(solutionField, { visible: true });
   assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Solution');
   assert.match(await page.$eval('.equation-hint', hint => hint.textContent), /followed by a newline/);
-  await page.$eval(solutionField, field => field.select());
   const splitEquation = equations.wide.replace(/((?:x\^2 \+ ){7}x\^2) \+ /, '$1 \\\n + ');
-  await page.keyboard.sendCharacter(splitEquation);
+  await replaceSource(page, solutionField, splitEquation);
   await page.click('::-p-text(Save for this test)');
   await waitForMode('question', 'Shrink to fit');
   assert.equal(await page.$(notice('solution')), null);

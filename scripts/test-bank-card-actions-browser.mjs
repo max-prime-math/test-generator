@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
 import { createServer } from 'vite';
+import { waitForSource } from './typst-source-browser.mjs';
 
 // Synthetic questions in an isolated browser; never reads host banks or student data.
 const shotDir = process.env.BANK_CARD_ACTION_SHOTS;
@@ -40,8 +41,10 @@ try {
 
   await page.goto(`${server.resolvedUrls.local[0]}#/bank`, { waitUntil: 'networkidle0' });
   await page.waitForSelector(trigger(0));
-  assert.deepEqual(await page.$$eval('[data-qid="actions-0"] .card-actions button', els => els.map(el => el.textContent.trim())), ['Edit', '']);
-  assert.deepEqual(await page.$$eval('[data-qid="actions-2"] .card-actions button', els => els.map(el => el.textContent.trim())), ['New variant', 'Edit', '']);
+  const actions = id => page.$$eval(`[data-qid="actions-${id}"] .card-actions button`,
+    buttons => buttons.map(button => button.getAttribute('aria-label') ?? button.textContent.trim()));
+  assert.deepEqual(await actions(0), ['Open this question in the display window', 'Edit', 'More question actions']);
+  assert.deepEqual(await actions(2), ['Open this question in the display window', 'New variant', 'Edit', 'More question actions']);
   await page.click('[data-qid="actions-0"] .card-main');
   await page.waitForSelector('.preview-svg[data-preview-for="actions-0"] svg', { timeout: 60000 });
   assert.ok(await page.$eval(`${trigger(0)} circle`, el => getComputedStyle(el).fill !== 'none'), 'preview document styles leave the menu icon visible');
@@ -122,7 +125,7 @@ try {
   await open(3);
   await page.click(`${menu} button:first-child`);
   await page.waitForFunction(() => location.hash.startsWith('#/editor/'));
-  await page.waitForFunction(() => document.querySelector('textarea[aria-label="Question"]')?.value === 'Question 3: solve $x + 3 = 6$.');
+  await waitForSource(page, '.cm-content[aria-label="Question"]', 'Question 3: solve $x + 3 = 6$.');
   const copy = await page.evaluate(async () => {
     const { editor } = await import('/src/lib/editor/editor-state.svelte.ts');
     return editor.session.drafts.find(draft => draft.id === editor.session.activeId);

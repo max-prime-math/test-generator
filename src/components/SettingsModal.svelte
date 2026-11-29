@@ -1,5 +1,7 @@
 <script lang="ts">
   import { appSettings, DEFAULT_TEST_BUILDER_DEFAULTS, type TestBuilderDefaults } from '../lib/app-settings.svelte';
+  import { editorLayout, setEditorOption } from '../lib/editor/editor-layout.svelte';
+  import { editorShortcuts, vimShortcuts } from '../lib/editor/editor-shortcuts';
   import { gitPanelState } from '../git/gitPanelState.svelte.ts';
   import { perf } from '../lib/perf-diagnostics';
   import { describeBackup, downloadBrowserBackup, restoreFromFile } from '../lib/browser-backup';
@@ -44,7 +46,7 @@
     group: string;
   }
 
-  type SettingsTab = 'github' | 'theme' | 'builder' | 'more';
+  type SettingsTab = 'github' | 'theme' | 'builder' | 'editor' | 'more';
 
   interface Props {
     themes: ThemeOption[];
@@ -231,6 +233,10 @@
         <button class:active={activeTab === 'builder'} onclick={() => (activeTab = 'builder')}>
           <span>Test Builder</span>
           <small>New-test defaults</small>
+        </button>
+        <button class:active={activeTab === 'editor'} onclick={() => (activeTab = 'editor')}>
+          <span>Editor</span>
+          <small>Vim, highlighting, and shortcuts</small>
         </button>
         <button class:active={activeTab === 'more'} onclick={() => (activeTab = 'more')}>
           <span>More</span>
@@ -487,6 +493,30 @@
                 </div>
               {/each}
             </div>
+          </section>
+        {:else if activeTab === 'editor'}
+          <section class="pane-section">
+            <div class="pane-heading">
+              <h3>Editor</h3>
+              <p>Preferences for Typst fields in the question and narrative editors.</p>
+            </div>
+            <div class="editor-preferences">
+              <label><input type="checkbox" checked={editorLayout.vim} onchange={e => setEditorOption('vim', e.currentTarget.checked)} /> Vim mode</label>
+              <label><input type="checkbox" checked={editorLayout.syntaxHighlighting} onchange={e => setEditorOption('syntaxHighlighting', e.currentTarget.checked)} /> Typst syntax highlighting</label>
+            </div>
+            <h4>Keyboard shortcuts</h4>
+            <p class="editor-shortcut-note">Save shortcuts work in both modes. Vim uses its own editing commands in Normal mode.</p>
+            <dl class="editor-shortcuts">
+              {#each editorShortcuts as shortcut}
+                <dt><kbd>{shortcut.keys}</kbd></dt><dd>{shortcut.action}</dd>
+              {/each}
+            </dl>
+            <h4>Vim commands</h4>
+            <dl class="editor-shortcuts">
+              {#each vimShortcuts as shortcut}
+                <dt><kbd>{shortcut.keys}</kbd></dt><dd>{shortcut.action}</dd>
+              {/each}
+            </dl>
           </section>
         {:else if activeTab === 'builder'}
           <section class="pane-section">
@@ -846,6 +876,13 @@
 </div>
 
 <style>
+  .editor-preferences { display: grid; gap: .75rem; }
+  .editor-preferences label { display: flex; align-items: center; gap: .5rem; }
+  .editor-preferences input { width: auto; }
+  .editor-shortcuts { display: grid; grid-template-columns: minmax(8rem, auto) 1fr; gap: .5rem 1rem; margin: 0; }
+  .editor-shortcuts dd { margin: 0; }
+  .editor-shortcuts kbd { font-size: .9em; }
+  .editor-shortcut-note { margin: 0; font-size: 13px; color: var(--text-2); }
   .settings-overlay {
     position: fixed;
     inset: 0;

@@ -5,7 +5,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import EditorPaneDivider from './EditorPaneDivider.svelte';
-  import { editorLayout, editorTextSizes, setEditorPaneWidth, setEditorTextSize } from '../../lib/editor/editor-layout.svelte';
+  import { editorLayout, editorTextSizes, setEditorOption, setEditorPaneWidth, setEditorTextSize } from '../../lib/editor/editor-layout.svelte';
 
   let { panel = $bindable(), questions, write, preview, formInert = false, formLabel = 'Question editor', previewLabel = 'Question preview' }: {
     panel: EditorPanel;
@@ -28,13 +28,14 @@
   let dragQuestions = $state<number>();
   let dragPreview = $state<number>();
   let visiblePanel = $derived(!questions && panel === 'navigator' ? 'form' : panel);
+  let questionsOpen = $derived(Boolean(questions) && editorLayout.questionsOpen);
   let singlePane = $derived(containerWidth < (questions ? 820 : 620));
   const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), Math.max(min, max));
-  let available = $derived(containerWidth - (questions ? 2 : 1) * dividerWidth - minimumWrite);
-  let questionsWidth = $derived(questions
+  let available = $derived(containerWidth - (questionsOpen ? 2 : 1) * dividerWidth - minimumWrite);
+  let questionsWidth = $derived(questionsOpen
     ? clamp(dragQuestions ?? editorLayout.questions ?? Math.round(containerWidth * .21), minimumQuestions, available - minimumPreview)
     : 0);
-  let previewWidth = $derived(clamp(dragPreview ?? editorLayout.preview ?? Math.round(containerWidth * (questions ? .32 : .4)), minimumPreview, available - questionsWidth));
+  let previewWidth = $derived(clamp(dragPreview ?? editorLayout.preview ?? Math.round(containerWidth * (questionsOpen ? .34 : .46)), minimumPreview, available - questionsWidth));
 
   function resize(pane: 'questions' | 'preview', width: number | undefined, commit: boolean) {
     if (commit) setEditorPaneWidth(pane, width);
@@ -49,20 +50,26 @@
     <button class:primary={visiblePanel === 'form'} aria-pressed={visiblePanel === 'form'} aria-controls={writeId} onclick={() => panel = 'form'}>Write</button>
     <button class:primary={visiblePanel === 'preview'} aria-pressed={visiblePanel === 'preview'} aria-controls={previewId} onclick={() => panel = 'preview'}>Preview</button>
   </div>
-  <div class="columns" class:with-questions={Boolean(questions)} bind:clientWidth={containerWidth}
+  <div class="columns" class:with-questions={questionsOpen} bind:clientWidth={containerWidth}
     style:--questions-width={`${questionsWidth}px`} style:--preview-width={`${previewWidth}px`} style:--divider-width={`${dividerWidth}px`}>
     {#if questions}
-      <aside id={questionId} class:hidden-mobile={visiblePanel !== 'navigator'} aria-label="Questions">
+      <aside id={questionId} class:hidden-mobile={visiblePanel !== 'navigator'} class:closed-desktop={!questionsOpen} aria-label="Questions">
         <header class="editor-pane-heading"><h2>Questions</h2></header>
         {@render questions()}
       </aside>
-      <EditorPaneDivider label="Resize Questions pane" controls={questionId}
+      {#if questionsOpen}<EditorPaneDivider label="Resize Questions pane" controls={questionId}
         width={questionsWidth} minimum={minimumQuestions} maximum={Math.max(minimumQuestions, available - previewWidth)} direction={1}
-        onresize={(width, commit) => resize('questions', width, commit)} onreset={() => resize('questions', undefined, true)} />
+        onresize={(width, commit) => resize('questions', width, commit)} onreset={() => resize('questions', undefined, true)} />{/if}
     {/if}
     <section id={writeId} class="form-pane" class:hidden-mobile={visiblePanel !== 'form'} inert={formInert} aria-label={formLabel}>
       <header class="editor-pane-heading">
-        <h2>Write</h2>
+        <div class="write-heading">
+          {#if questions && !singlePane}
+            <button type="button" aria-expanded={questionsOpen} aria-controls={questionId}
+              onclick={() => setEditorOption('questionsOpen', !questionsOpen)}>Questions</button>
+          {/if}
+          <h2>Write</h2>
+        </div>
         <label class="text-size">Text size
           <select aria-label="Editor text size" value={editorLayout.fontSize} onchange={(event) => setEditorTextSize(Number(event.currentTarget.value))}>
             {#each editorTextSizes as size}<option value={size}>{size} px</option>{/each}
@@ -84,6 +91,7 @@
   .editor-layout { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .columns { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) var(--divider-width) var(--preview-width); }
   .columns.with-questions { grid-template-columns: var(--questions-width) var(--divider-width) minmax(0, 1fr) var(--divider-width) var(--preview-width); }
+  .editor-layout:not(.single-pane) .closed-desktop { display: none; }
   aside, .form-pane, .preview-pane { min-width: 0; overflow: auto; }
   aside, .preview-pane { background: var(--bg-2); }
   .editor-layout :global(.editor-pane-heading) {
@@ -94,6 +102,8 @@
   .editor-layout :global(.editor-pane-heading h2) { margin: 0; font-size: 14px; font-weight: 650; }
   .text-size { display: flex; align-items: center; gap: .4rem; color: var(--text-2); font-size: 12px; }
   .text-size select { width: auto; padding: .3rem .4rem; }
+  .write-heading { display: flex; align-items: center; gap: .65rem; }
+  .write-heading button { font-size: 12px; }
   .mobile-panels { display: none; }
   .single-pane .columns { display: block; overflow: hidden; }
   .single-pane .columns > :global([role="separator"]), .single-pane .hidden-mobile { display: none; }

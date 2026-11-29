@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
 import { createServer } from 'vite';
+import { sourceText } from './typst-source-browser.mjs';
 
 const server = await createServer({ server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' });
 await server.listen();
@@ -25,20 +26,20 @@ try {
   await waitMode('Editor');
   assert.equal(await page.$(controls('Build')), null, 'Only the active mode exposes its controls');
   await page.evaluate(() => [...document.querySelectorAll('.editor-workspace .actions button')].find(button => button.textContent.trim() === '+ New Question').click());
-  await page.waitForSelector('textarea[aria-label="Question"]');
-  await page.type('textarea[aria-label="Question"]', 'alpha');
+  await page.waitForSelector('.cm-content[aria-label="Question"]');
+  await page.type('.cm-content[aria-label="Question"]', 'alpha');
   await page.click('.draft-heading');
   await page.waitForFunction(selector => !document.querySelector(selector).disabled, {}, `${controls('Editor')} [aria-label="Undo"]`);
   await clickHistory('Editor', 'Undo');
-  assert.equal(await page.$eval('textarea[aria-label="Question"]', input => input.value), '', 'Toolbar Undo reverses one typing burst');
+  assert.equal(await page.$eval('.cm-content[aria-label="Question"]', sourceText), '', 'Toolbar Undo reverses one typing burst');
   await clickHistory('Editor', 'Redo');
-  assert.equal(await page.$eval('textarea[aria-label="Question"]', input => input.value), 'alpha');
+  assert.equal(await page.$eval('.cm-content[aria-label="Question"]', sourceText), 'alpha');
 
   // Native character-level history remains in charge while a text field has focus.
-  await page.focus('textarea[aria-label="Question"]');
-  await page.type('textarea[aria-label="Question"]', ' beta');
+  await page.focus('.cm-content[aria-label="Question"]');
+  await page.type('.cm-content[aria-label="Question"]', ' beta');
   await page.keyboard.down('Control'); await page.keyboard.press('z'); await page.keyboard.up('Control');
-  assert.equal(await page.$eval('textarea[aria-label="Question"]', input => input.value), 'alpha');
+  assert.equal(await page.$eval('.cm-content[aria-label="Question"]', sourceText), 'alpha');
 
   // Build has an independent stack.
   await page.evaluate(() => { location.hash = '#/build'; });
@@ -57,7 +58,7 @@ try {
   await page.$eval('input[type="number"][min="0"]', input => { input.value = '7'; input.dispatchEvent(new Event('input', { bubbles: true })); });
   await page.click('.draft-heading');
   await page.keyboard.down('Control'); await page.keyboard.press('z'); await page.keyboard.up('Control');
-  assert.equal(await page.$eval('textarea[aria-label="Question"]', input => input.value), 'alpha');
+  assert.equal(await page.$eval('.cm-content[aria-label="Question"]', sourceText), 'alpha');
   assert.equal(await page.evaluate(async () => (await import('/src/lib/test-editor.svelte.ts')).testEditor.config.subtitle), 'Build history change');
 
   await page.evaluate(() => { location.hash = '#/build'; });

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
 import { createServer } from 'vite';
+import { replaceSource, sourceText } from './typst-source-browser.mjs';
 
 const server = await createServer({ server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' });
 await server.listen();
@@ -28,10 +29,7 @@ try {
     if (!button) throw new Error(`Button not found: ${text}`);
     button.click();
   }, text);
-  const write = body => page.$eval('textarea[aria-label="Narrative"]', (area, body) => {
-    area.value = body;
-    area.dispatchEvent(new Event('input', { bubbles: true }));
-  }, body);
+  const write = body => replaceSource(page, '.cm-content[aria-label="Narrative"]', body);
   const saved = async () => {
     await page.waitForFunction(() => location.hash === '#/build');
     await page.waitForSelector('.narrative-item');
@@ -40,7 +38,7 @@ try {
 
   // Introductory narrative works before any questions, with the full editor tools.
   await clickText('+ Add narrative');
-  await page.waitForSelector('textarea[aria-label="Narrative"]');
+  await page.waitForSelector('.cm-content[aria-label="Narrative"]');
   assert.ok(await page.$('[aria-label="Narrative preview"]'));
   assert.ok(await page.evaluate(() => [...document.querySelectorAll('button')].some(b => b.textContent.includes('Add graph'))));
   assert.ok(await page.evaluate(() => [...document.querySelectorAll('button')].some(b => b.textContent.includes('Add picture'))));
@@ -49,8 +47,8 @@ try {
   const intro = '= Reference information\n\nUse this information throughout the test.\n#context [#metadata("intro")<test-flow>]';
   await write(intro);
   await page.reload({ waitUntil: 'networkidle0' });
-  await page.waitForSelector('textarea[aria-label="Narrative"]');
-  assert.equal(await page.$eval('textarea[aria-label="Narrative"]', area => area.value), intro, 'unfinished narrative edit survives reload');
+  await page.waitForSelector('.cm-content[aria-label="Narrative"]');
+  assert.equal(await page.$eval('.cm-content[aria-label="Narrative"]', sourceText), intro, 'unfinished narrative edit survives reload');
   await page.waitForSelector('.narrative-workspace .svg svg', { timeout: 60_000 });
   await clickText('Save for this test');
   await saved();
@@ -62,7 +60,7 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('.sel-num').length === 3);
   await page.click('[aria-label="More actions for question 1"]');
   await page.click('[aria-label="Add narrative after question 1"]');
-  await page.waitForSelector('textarea[aria-label="Narrative"]');
+  await page.waitForSelector('.cm-content[aria-label="Narrative"]');
   const passage = '*For the next questions:*\n\nEvaluate $x^2 + 2 x + 1$ using the table.\n\n#table(columns: 2, [x], [y], [1], [4])\n#context [#metadata("passage")<test-flow>]';
   await write(passage);
   await clickText('Save for this test');
@@ -77,13 +75,13 @@ try {
 
   // Cancelling both an existing edit and a newly inserted block is lossless.
   await page.$$eval('[aria-label="Edit narrative"]', buttons => buttons[1].click());
-  await page.waitForSelector('textarea[aria-label="Narrative"]');
+  await page.waitForSelector('.cm-content[aria-label="Narrative"]');
   await write('Cancelled changes');
   await clickText('Cancel');
   await saved();
   assert.ok(await page.$eval('.selected-list', list => list.textContent.includes('For the next questions')));
   await clickText('+ Add narrative');
-  await page.waitForSelector('textarea[aria-label="Narrative"]');
+  await page.waitForSelector('.cm-content[aria-label="Narrative"]');
   await clickText('Cancel');
   await saved();
   assert.equal((await page.$$('.narrative-item')).length, 2);

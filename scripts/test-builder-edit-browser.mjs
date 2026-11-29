@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
 import { createServer } from 'vite';
+import { replaceSource, sourceText } from './typst-source-browser.mjs';
 
 const server = await createServer({ server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' });
 await server.listen();
@@ -47,11 +48,7 @@ try {
     buttons: [...document.querySelectorAll('.test-edit .actions button')].map(b => b.textContent.trim()),
     navigator: !!document.querySelector('.editor-workspace aside'),
   }));
-  const typeBody = text => page.evaluate(t => {
-    const area = document.querySelector('.form-pane textarea');
-    area.value = t;
-    area.dispatchEvent(new Event('input', { bubbles: true }));
-  }, text);
+  const typeBody = text => replaceSource(page, '.form-pane .cm-content[aria-label="Question"]', text);
   const bankBodies = () => page.evaluate(async () => (await import('/src/lib/bank.svelte.ts')).bank.questions.map(q => q.body));
   const selectedBodies = () => page.$$eval('.selected-list .sel-body', els => els.map(el => el.textContent.trim()));
   const state = () => page.evaluate(async () => {
@@ -89,22 +86,22 @@ try {
   await page.keyboard.press('Enter');
   await page.setViewport({ width: 1440, height: 950 });
   await page.select('[aria-label="Editor text size"]', '16');
-  assert.equal(await page.$eval('textarea[aria-label="Question"]', el => getComputedStyle(el).fontSize), '16px');
+  assert.equal(await page.$eval('.cm-content[aria-label="Question"]', el => getComputedStyle(el).fontSize), '16px');
 
   // 3. Cancel leaves without saving anything, and the edit survives a reload until then.
   await typeBody('Alpha, cancelled');
   const addParts = '.question-type button';
   await page.focus(addParts);
   await page.keyboard.press('Enter');
-  const stem = 'textarea[aria-label="Question stem / shared directions"]';
+  const stem = '.cm-content[aria-label="Question stem / shared directions"]';
   await page.waitForFunction(selector => document.activeElement?.matches(selector), {}, stem);
-  assert.equal(await page.$eval(stem, el => el.value), 'Alpha, cancelled');
-  await page.type('textarea[aria-label="Part a"]', 'Find the intercepts.');
-  await page.type('textarea[aria-label="Part b"]', 'Draw the graph.');
+  assert.equal(await page.$eval(stem, sourceText), 'Alpha, cancelled');
+  await page.type('.cm-content[aria-label="Part a"]', 'Find the intercepts.');
+  await page.type('.cm-content[aria-label="Part b"]', 'Draw the graph.');
   await page.reload({ waitUntil: 'networkidle0' });
   await page.waitForSelector('.toolbar.test-edit');
-  assert.equal(await page.$eval(stem, el => el.value), 'Alpha, cancelled');
-  assert.equal(await page.$eval('textarea[aria-label="Part b"]', el => el.value), 'Draw the graph.', 'parts survive a reload');
+  assert.equal(await page.$eval(stem, sourceText), 'Alpha, cancelled');
+  assert.equal(await page.$eval('.cm-content[aria-label="Part b"]', sourceText), 'Draw the graph.', 'parts survive a reload');
   await clickText('.test-edit .actions button', 'Cancel');
   await backInBuild();
   assert.deepEqual(await bankBodies(), ['Alpha question', 'Bravo question']);
@@ -252,7 +249,7 @@ try {
   await typeBody('A new question for this test only.');
   await page.reload({ waitUntil: 'networkidle0' });
   await page.waitForSelector('.test-bank-option');
-  assert.equal(await page.$eval('.form-pane textarea', el => el.value), 'A new question for this test only.');
+  assert.equal(await page.$eval('.form-pane .cm-content', sourceText), 'A new question for this test only.');
   await page.keyboard.down('Control');
   await page.keyboard.press('s');
   await page.keyboard.up('Control');
@@ -267,8 +264,8 @@ try {
   await openNewQuestion();
   await typeBody('Use the diagram to answer.');
   await clickText('.question-type button', '+ Add question parts');
-  await page.type('textarea[aria-label="Part a"]', 'Label the points. #image("/imgs/new-test-figure.svg")');
-  await page.type('textarea[aria-label="Part b"]', 'Explain the pattern.');
+  await page.type('.cm-content[aria-label="Part a"]', 'Label the points. #image("/imgs/new-test-figure.svg")');
+  await page.type('.cm-content[aria-label="Part b"]', 'Explain the pattern.');
   await page.evaluate(async () => {
     const { imageStore } = await import('/src/lib/image-store.svelte.ts');
     await imageStore.put('new-test-figure', new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30"><rect width="30" height="30" fill="blue"/></svg>'), 'svg');
@@ -319,7 +316,7 @@ try {
   await page.evaluate(async id => (await import('/src/lib/bank-workspaces.svelte.ts')).bankWorkspaces.forgetBanks([id]), secondBank);
   await clickText('.test-bank-option button', 'Save to test and bank');
   await page.waitForFunction(() => document.querySelector('.editor-workspace [role="alert"]')?.textContent.includes('no longer available'));
-  assert.equal(await page.$eval('.form-pane textarea', el => el.value), 'A new question in the named test.');
+  assert.equal(await page.$eval('.form-pane .cm-content', sourceText), 'A new question in the named test.');
   await clickText('.test-edit .actions button', 'Save for this test');
   await backInBuild();
   await page.waitForFunction(async () => {

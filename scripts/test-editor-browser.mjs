@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
 import { createServer } from 'vite';
+import { replaceSource, sourceText, waitForSource } from './typst-source-browser.mjs';
 // Drafts live in IndexedDB (one record per draft) plus a local journal of
 // changes not yet written there; either location proves local durability.
 const draftsContain = text => new Promise(resolve => {
@@ -55,6 +56,9 @@ try {
   const headings = () => page.$$eval('.editor-pane-heading h2', items => items.map(item => item.textContent));
   assert.deepEqual(await headings(), ['Questions', 'Write', 'Preview'], 'browsing has the same named panes as authoring');
   assert.match(await page.$eval('.editor-workspace .preview-empty', el => el.textContent), /Open or create a question/);
+  await page.waitForSelector('.editor-workspace aside', { hidden: true });
+  await page.click('.write-heading button');
+  await page.waitForSelector('.editor-workspace aside', { visible: true });
   const initialQuestionsWidth = await width('.editor-workspace aside');
   const initialPreviewWidth = await width('.editor-workspace .preview-pane');
   await dragDivider(questionsDivider, 48);
@@ -64,32 +68,36 @@ try {
   assert.equal(await width('.editor-workspace .preview-pane'), initialPreviewWidth + 12);
   await page.select('[aria-label="Editor text size"]', '18');
   await clickText('.editor-workspace .actions button', '+ New Question');
-  await page.waitForSelector('textarea[aria-label="Question"]');
+  await page.waitForSelector('.cm-content[aria-label="Question"]');
   assert.deepEqual(await headings(), ['Questions', 'Write', 'Preview']);
   assert.match(await page.$eval('.editor-workspace .preview-empty', el => el.textContent), /Write your question/);
   assert.equal(await page.$('.preview .svg'), null, 'an empty draft shows guidance instead of an empty Typst page');
-  const questionSource = 'textarea[aria-label="Question"]';
+  const questionSource = '.cm-content[aria-label="Question"]';
   assert.equal(await page.$eval(questionSource, el => getComputedStyle(el).fontSize), '18px');
-  assert.equal(await page.$eval(questionSource, el => getComputedStyle(el).resize), 'vertical');
-  const height = () => page.$eval(questionSource, el => el.getBoundingClientRect().height);
+  const resizableSource = '.source:has(.cm-content[aria-label="Question"])';
+  assert.equal(await page.$eval(resizableSource, el => getComputedStyle(el).resize), 'vertical');
+  const height = () => page.$eval(resizableSource, el => el.getBoundingClientRect().height);
   const initialHeight = await height();
-  const textBox = await (await page.$(questionSource)).boundingBox();
+  const textBox = await (await page.$(resizableSource)).boundingBox();
   await page.mouse.move(textBox.x + textBox.width - 3, textBox.y + textBox.height - 3);
   await page.mouse.down();
   await page.mouse.move(textBox.x + textBox.width - 3, textBox.y + textBox.height + 33, { steps: 4 });
   await page.mouse.up();
   assert.ok(await height() > initialHeight + 25, 'the native text box grip can be dragged');
-  await page.type('textarea[aria-label="Question"]', 'Solve $x + 1 = 4$.');
-  await page.type('textarea[aria-label="Solution"]', '$x = 3$');
+  await page.type('.cm-content[aria-label="Question"]', 'Solve $x + 1 = 4$.');
+  await clickText('.source-tabs button', 'Solution');
+  await page.type('.cm-content[aria-label="Solution"]', '$x = 3$');
+  await clickText('.preview-modes button', 'Answer key');
+  await page.waitForFunction(() => document.querySelector('.preview-modes button[aria-pressed="true"]').textContent === 'Answer key');
   await page.waitForFunction(`(${draftsContain})('Solve $x + 1 = 4$.')`);
   await page.waitForSelector('.preview .svg svg', { timeout: 30000 });
   assert.equal(await page.$('.editor-workspace .preview-empty'), null, 'the preview replaces the prompt once text is entered');
   assert.equal(await page.$('.preview pre[role=alert]'), null);
   await clickText('nav button', 'Bank');
   await clickText('nav button', 'Editor');
-  assert.equal(await page.$eval('textarea[aria-label="Question"]', el => el.value), 'Solve $x + 1 = 4$.');
+  assert.equal(await page.$eval('.cm-content[aria-label="Question"]', sourceText), 'Solve $x + 1 = 4$.');
   await page.reload({ waitUntil: 'networkidle0' });
-  assert.equal(await page.$eval('textarea[aria-label="Solution"]', el => el.value), '$x = 3$');
+  assert.equal(await page.$eval('.cm-content[aria-label="Solution"]', sourceText), '$x = 3$');
   assert.equal(await page.$eval('[aria-label="Editor text size"]', el => el.value), '18');
   await page.waitForFunction((questions, preview) => {
     const size = selector => Math.round(document.querySelector(selector).getBoundingClientRect().width);
@@ -101,12 +109,12 @@ try {
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('math-test-bank-v2') ?? '[]').length === 1);
   const first = await page.evaluate(() => JSON.parse(localStorage.getItem('math-test-bank-v2'))[0]);
   assert.equal(first.answer, undefined); assert.equal(first.choices, undefined);
-  await page.waitForFunction(() => document.querySelector('textarea[aria-label="Question"]')?.value === '');
-  await page.type('textarea[aria-label="Question"]', 'Choose $2$.');
+  await waitForSource(page, '.cm-content[aria-label="Question"]', '');
+  await page.type('.cm-content[aria-label="Question"]', 'Choose $2$.');
   await page.select('.question-type select', 'mcq');
   assert.equal(await page.$('.question-type button'), null, 'Multiple choice uses choice fields');
-  assert.equal(await page.$eval('textarea[aria-label="Choice A"]', el => getComputedStyle(el).fontSize), '18px');
-  for (const [letter, value] of Object.entries({ A: '$1$', B: '$2$', C: '$3$', D: '$4$' })) await page.type(`textarea[aria-label="Choice ${letter}"]`, value);
+  assert.equal(await page.$eval('.cm-content[aria-label="Choice A"]', el => getComputedStyle(el).fontSize), '18px');
+  for (const [letter, value] of Object.entries({ A: '$1$', B: '$2$', C: '$3$', D: '$4$' })) await page.type(`.cm-content[aria-label="Choice ${letter}"]`, value);
   await page.click('input[aria-label="Mark B correct"]');
   await page.click('button[aria-label="Move B up"]');
   await clickText('.editor-workspace .actions button', 'Save');
@@ -114,10 +122,10 @@ try {
   const mcq = await page.evaluate(() => JSON.parse(localStorage.getItem('math-test-bank-v2'))[1]);
   assert.equal(mcq.answer, 'A'); assert.equal(mcq.choices.A, '$2$');
   await page.evaluate(id => location.hash = `#/editor/${id}`, first.id);
-  await page.waitForFunction(() => document.querySelector('textarea[aria-label="Question"]')?.value === 'Solve $x + 1 = 4$.');
+  await waitForSource(page, '.cm-content[aria-label="Question"]', 'Solve $x + 1 = 4$.');
   assert.deepEqual(await headings(), ['Questions', 'Write', 'Preview']);
   assert.equal(await page.$eval(questionSource, el => getComputedStyle(el).fontSize), '18px');
-  await page.type('textarea[aria-label="Question"]', ' Explain.');
+  await page.type('.cm-content[aria-label="Question"]', ' Explain.');
   await clickText('.editor-workspace .actions button', 'Save');
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('math-test-bank-v2'))[0].body.endsWith(' Explain.'));
   const edited = await page.evaluate(() => JSON.parse(localStorage.getItem('math-test-bank-v2'))[0]);
@@ -178,20 +186,20 @@ try {
   assert.equal(folderResult.workspace, 'Editor saved through workspace.');
   // Invalid source remains editable and autosaved; draft images are protected from cleanup.
   await clickText('.editor-workspace .actions button', '+ New Question');
-  await page.type('textarea[aria-label="Question"]', 'Preview should remain visible.');
+  await page.type('.cm-content[aria-label="Question"]', 'Preview should remain visible.');
   await page.waitForSelector('.preview .svg svg', { timeout: 30000 });
-  await page.type('textarea[aria-label="Question"]', '#image("/imgs/draft-only.png") $unfinished');
+  await page.type('.cm-content[aria-label="Question"]', '#image("/imgs/draft-only.png") $unfinished');
   await page.waitForSelector('.preview pre[role=alert]', { timeout: 30000 });
   assert.ok(await page.$('.preview .svg svg'));
   await page.reload({ waitUntil: 'networkidle0' });
-  assert.match(await page.$eval('textarea[aria-label="Question"]', el => el.value), /unfinished/);
+  assert.match(await page.$eval('.cm-content[aria-label="Question"]', sourceText), /unfinished/);
   const originalBank = await page.evaluate(() => localStorage.getItem('tg-active-bank-id-v1'));
   // Bank switches happen in place; the page must not reload.
   await page.evaluate(() => { window.__noReload = true; });
   await page.evaluate(async () => { const { bankWorkspaces } = await import('/src/lib/bank-workspaces.svelte.ts'); await bankWorkspaces.createBank('Editor second bank'); });
   assert.equal(await page.evaluate(async () => (await import('/src/lib/editor/editor-state.svelte.ts')).editor.session.drafts.length), 0);
   await clickText('.editor-workspace .actions button', '+ New Question');
-  await page.type('textarea[aria-label="Question"]', 'Second bank only draft');
+  await page.type('.cm-content[aria-label="Question"]', 'Second bank only draft');
   await page.click('.defaults summary');
   await page.waitForSelector('[aria-label="Default question bank"]');
   const secondBankBeforeBrowse = await page.$eval('[aria-label="Question bank"]', el => el.value);
@@ -205,7 +213,7 @@ try {
   }), 'Default bank is above Class');
   await clickText('.editor-workspace .actions button', '+ New Question');
   assert.equal(await page.$eval('[aria-label="Question bank"]', el => el.value), originalBank, 'New questions use the sidebar bank default');
-  await page.type('textarea[aria-label="Question"]', 'Default bank selection draft');
+  await page.type('.cm-content[aria-label="Question"]', 'Default bank selection draft');
   await page.select('[aria-label="Default question bank"]', secondBankBeforeBrowse);
   await page.click('.browse-curriculum summary');
   assert.ok(await page.evaluate(() => {
@@ -214,7 +222,7 @@ try {
     return Boolean(bank.compareDocumentPosition(cls) & Node.DOCUMENT_POSITION_FOLLOWING);
   }), 'Browse bank is above Class');
   await page.select('[aria-label="Browse question bank"]', originalBank);
-  await page.waitForFunction(() => document.querySelector('textarea[aria-label="Question"]')?.value.includes('unfinished'));
+  await waitForSource(page, '.cm-content[aria-label="Question"]', 'unfinished', 'includes');
   assert.ok(await page.evaluate(`(${draftsContain})('Second bank only draft')`));
   assert.equal(await page.evaluate(() => window.__noReload), true, 'Bank switching kept the app loaded');
   assert.ok(!(await page.$$eval('.draft-row', rows => rows.map(row => row.textContent).join(' '))).includes('Second bank only draft'), 'Drafts stay in their own bank');
@@ -235,6 +243,7 @@ try {
   await page.waitForFunction(() => [...document.querySelectorAll('.draft-row .item span')].some(el => el.textContent === 'Second bank only draft'));
   await page.evaluate(() => [...document.querySelectorAll('.draft-row .item')].find(el => el.querySelector('span')?.textContent === 'Second bank only draft').click());
   await page.waitForFunction(() => [...document.querySelectorAll('.question-form .curriculum select option')].some(o => o.value === 'other-bank-class'));
+  await clickText('.question-form summary', 'Question details');
   await page.select('.question-form .curriculum label:nth-child(1) select', sharedClass);
   await page.select('.question-form .curriculum label:nth-child(2) select', 'other-unit');
   await page.select('.question-form .curriculum label:nth-child(3) select', 'other-section');
@@ -251,9 +260,9 @@ try {
   await page.waitForFunction(() => document.querySelector('.question-form .curriculum select')?.selectedOptions[0]?.textContent === 'New editor class');
   const newClass = await page.$eval('.question-form .curriculum select', el => el.value);
   await page.select('[aria-label="Question bank"]', originalBank);
-  await page.type('textarea[aria-label="Question"]', ' copied to the selected bank');
+  await page.type('.cm-content[aria-label="Question"]', ' copied to the selected bank');
   await clickText('.editor-workspace .actions button', 'Save');
-  await page.waitForFunction(() => !document.querySelector('textarea[aria-label="Question"]') && document.querySelector('.editor-workspace .status')?.textContent.includes('Saved to'));
+  await page.waitForFunction(() => !document.querySelector('.cm-content[aria-label="Question"]') && document.querySelector('.editor-workspace .status')?.textContent.includes('Saved to'));
   const destination = await page.evaluate(async id => {
     const { bankWorkspaces } = await import('/src/lib/bank-workspaces.svelte.ts');
     return bankWorkspaces.readBankSnapshot(id);
@@ -268,11 +277,11 @@ try {
     const cls = document.querySelector('.question-form .curriculum select');
     return Boolean(bank.compareDocumentPosition(cls) & Node.DOCUMENT_POSITION_FOLLOWING);
   }), 'Bank appears above Class');
-  await page.type('textarea[aria-label="Question"]', 'New question for the selected bank');
+  await page.type('.cm-content[aria-label="Question"]', 'New question for the selected bank');
   await page.reload({ waitUntil: 'networkidle0' });
   assert.equal(await page.$eval('[aria-label="Question bank"]', el => el.value), originalBank, 'Destination persists across reload');
   await clickText('.editor-workspace .actions button', 'Save');
-  await page.waitForFunction(() => !document.querySelector('textarea[aria-label="Question"]') && document.querySelector('.editor-workspace .status')?.textContent.includes('Saved to'));
+  await page.waitForFunction(() => !document.querySelector('.cm-content[aria-label="Question"]') && document.querySelector('.editor-workspace .status')?.textContent.includes('Saved to'));
   assert.ok(await page.evaluate(async id => {
     const { bankWorkspaces } = await import('/src/lib/bank-workspaces.svelte.ts');
     return (await bankWorkspaces.readBankSnapshot(id)).questions.some(q => q.body === 'New question for the selected bank');
@@ -285,14 +294,14 @@ try {
     } }).id;
   });
   await page.evaluate(id => { location.hash = `#/editor/${id}`; }, legacyMultipartId);
-  const stem = 'textarea[aria-label="Question stem / shared directions"]';
+  const stem = '.cm-content[aria-label="Question stem / shared directions"]';
   await page.waitForSelector(stem, { visible: true });
-  assert.equal(await page.$eval(stem, el => el.value), 'Use the equation $x + y = 4$.');
+  assert.equal(await page.$eval(stem, sourceText), 'Use the equation $x + y = 4$.');
   await clickText('fieldset button', '+ Add part');
-  await page.type('textarea[aria-label="Part c"]', 'Explain your reasoning.');
+  await page.type('.cm-content[aria-label="Part c"]', 'Explain your reasoning.');
   await page.waitForFunction(`(${draftsContain})('Explain your reasoning.')`);
   await page.reload({ waitUntil: 'networkidle0' });
-  assert.equal(await page.$eval('textarea[aria-label="Part c"]', el => el.value), 'Explain your reasoning.');
+  assert.equal(await page.$eval('.cm-content[aria-label="Part c"]', sourceText), 'Explain your reasoning.');
   await clickText('.editor-workspace .actions button', 'Save');
   await page.waitForFunction(id => {
     const question = JSON.parse(localStorage.getItem('math-test-bank-v2')).find(q => q.id === id);
@@ -322,8 +331,66 @@ try {
   await clickText('.mobile-panels button', 'Preview');
   await page.waitForSelector('.editor-workspace .preview-pane', { visible: true });
   await clickText('.mobile-panels button', 'Write');
-  assert.equal(await page.$eval('textarea[aria-label="Part c"]', el => el.value), 'Explain your reasoning.');
+  assert.equal(await page.$eval('.cm-content[aria-label="Part c"]', sourceText), 'Explain your reasoning.');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+  await page.setViewport({ width: 1500, height: 1000 });
+  await clickText('.editor-workspace .actions button', '+ New Question');
+  await clickText('.question-form summary', 'Question details');
+  await page.select('[aria-label="Question bank"]', secondBank);
+  const example = '#strong[Factor.]\n\n$ x^2 - 1 $';
+  await replaceSource(page, questionSource, example);
+  await page.waitForFunction(selector => [...document.querySelectorAll(selector + ' .cm-line span')].some(span => span.textContent === '#strong'), {}, questionSource);
+  const shortcut = async (key) => {
+    await page.keyboard.down('Control');
+    await page.keyboard.press(key);
+    await page.keyboard.up('Control');
+  };
+  await shortcut('/');
+  await waitForSource(page, questionSource, '// $ x^2 - 1 $', 'includes');
+  await shortcut('z');
+  await waitForSource(page, questionSource, example);
+  await shortcut('f');
+  await page.waitForSelector('.source .cm-search input[name="search"]', { visible: true });
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.preview .svg svg');
+  await replaceSource(page, questionSource, '#strong[Factor.]\n\n$ x^2 - 1');
+  const jump = '.preview button.jump';
+  await page.waitForSelector(jump);
+  assert.equal(await page.$eval(jump, el => el.textContent.trim()), 'Go to question line 3');
+  assert.ok(await page.$('.preview .svg svg'), 'the last Student preview remains visible');
+  await page.click(jump);
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Question');
+  await replaceSource(page, questionSource, example);
+
+  const openEditorSettings = async () => {
+    await page.click('#tut-settings-btn');
+    await clickText('.settings-tabs button span', 'Editor');
+    await page.waitForSelector('.editor-preferences');
+  };
+  const closeSettings = () => page.click('button[title="Close settings"]');
+  const togglePreference = label => page.evaluate(label => {
+    [...document.querySelectorAll('.editor-preferences label')].find(el => el.textContent.trim() === label).click();
+  }, label);
+  await openEditorSettings();
+  assert.match(await page.$eval('.settings-pane', el => el.textContent), /Ctrl\/Cmd \+ Enter/);
+  await togglePreference('Vim mode');
+  await togglePreference('Typst syntax highlighting');
+  await closeSettings();
+  assert.equal(await page.$(questionSource + ' .cm-line span'), null, 'syntax colors can be disabled');
+  await page.reload({ waitUntil: 'networkidle0' });
+  await waitForSource(page, questionSource, example);
+  assert.equal(await page.$(questionSource + ' .cm-line span'), null, 'highlighting preference survives reload');
+  await page.focus(questionSource);
+  await page.keyboard.press('i');
+  await page.keyboard.type('Practice ');
+  await page.keyboard.press('Escape');
+  await waitForSource(page, questionSource, 'Practice ' + example);
+  await page.keyboard.press('u');
+  await waitForSource(page, questionSource, example);
+  await shortcut('Enter');
+  await waitForSource(page, questionSource, '');
+  await page.waitForFunction(body => JSON.parse(localStorage.getItem('math-test-bank-v2')).some(q => q.body === body), {}, example);
   assert.deepEqual(errors, []);
-  console.log('Editor browser checks passed: routes, navigation/reload, rapid entry, MCQ reorder, stable edit IDs, duplication, import staging, batch editing, both folder backends, bank isolation, bank destinations, sidebar bank defaults and browsing, class creation, cross-bank curriculum and mobile layout.');
+  console.log('Editor browser checks passed: drafts, MCQ, imports, bank saves, mobile layout, highlighting, diagnostics, shortcuts and Vim.');
 } finally { await browser?.close(); await server.close(); }

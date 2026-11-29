@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
 import { createServer } from 'vite';
+import { waitForSource } from './typst-source-browser.mjs';
 
 const server = await createServer({ server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' });
 await server.listen();
@@ -98,13 +99,14 @@ try {
 
   // ── 4. Edits during a failing flush stay in the journal and survive reload ──
   await page.evaluate(() => sessionStorage.setItem('fail-draft-writes', '1'));
-  await page.waitForSelector('textarea[aria-label="Question"]');
-  await page.type('textarea[aria-label="Question"]', ' journal-kept');
+  await page.click('.mobile-panels button[aria-controls$="-write"]');
+  await page.waitForSelector('.cm-content[aria-label="Question"]', { visible: true });
+  await page.type('.cm-content[aria-label="Question"]', ' journal-kept');
   await new Promise(r => setTimeout(r, 700)); // past the flush delay, while writes fail
   assert.ok(await page.evaluate(() => (localStorage.getItem('tg-editor-journal-v2:out') ?? '').includes('journal-kept')));
   await page.evaluate(() => sessionStorage.removeItem('fail-draft-writes'));
   await page.reload({ waitUntil: 'networkidle0' });
-  await page.waitForFunction(() => document.querySelector('textarea[aria-label="Question"]')?.value.endsWith(' journal-kept'));
+  await waitForSource(page, '.cm-content[aria-label="Question"]', ' journal-kept', 'endsWith');
   // The journal empties once IndexedDB has the edit; an edit made during a flush stays pending.
   const concurrent = await page.evaluate(async () => {
     const { DraftJournal, journalKey, openDraftDb } = await import('/src/lib/editor/draft-store.ts');
@@ -187,10 +189,12 @@ try {
     await imageStore.init();
     await new Promise(r => setTimeout(r, 50));
     return { active: bankWorkspaces.activeBankId, error: bankWorkspaces.switchError, questions: bank.questions.map(q => q.body), images: [...imageStore.names],
-      drafts: editor.session.drafts.length, selected: document.querySelectorAll('.card.selected').length, sameDocument: window.__sameDocument === true,
-      select: document.querySelector('select[aria-label="Current bank"]').value };
+      drafts: editor.session.drafts.length, selected: document.querySelector('.card.selected')?.getAttribute('data-qid'), sameDocument: window.__sameDocument === true };
   });
-  assert.deepEqual(rapid, { active: 'inc', error: null, questions: ['Incoming question'], images: ['incoming-only'], drafts: 0, selected: 0, sameDocument: true, select: 'inc' });
+  // Bank browsing keeps the selected catalog question while the active workspace changes.
+  assert.deepEqual(rapid, { active: 'inc', error: null, questions: ['Incoming question'], images: ['incoming-only'], drafts: 0, selected: 'out-q', sameDocument: true });
+  await page.evaluate(() => { location.hash = '#/editor'; });
+  await page.waitForFunction(() => document.querySelector('.editor-workspace .toolbar strong')?.textContent === 'Incoming');
 
   // ── 9. Switching back restores the outgoing bank, its drafts and images ──
   const back = await page.evaluate(async () => {

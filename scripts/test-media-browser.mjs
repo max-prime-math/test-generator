@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
 import { createServer } from 'vite';
+import { sourceText, waitForSource } from './typst-source-browser.mjs';
 const server = await createServer({ server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' });
 await server.listen();
 let browser;
@@ -20,9 +21,9 @@ try {
   }
   const input = async (selector, value, target = page) => target.$eval(selector, (el, value) => { el.value = value; el.dispatchEvent(new Event('input', { bubbles: true })); }, value);
   await click('.editor-workspace .actions button', '+ New Question');
-  await page.waitForSelector('textarea[aria-label="Question"]');
-  await page.type('textarea[aria-label="Question"]', 'Use the graph to answer the question.');
-  await click('.question-form .markup:first-of-type button', '▦ Add graph').catch(() => click('.question-form .markup button', '▦ Add graph'));
+  await page.waitForSelector('.cm-content[aria-label="Question"]');
+  await page.type('.cm-content[aria-label="Question"]', 'Use the graph to answer the question.');
+  await click('.question-form .source-panel:not([hidden]) .markup button', '▦ Add graph');
   await page.waitForSelector('iframe[title="Interactive Math Graph editor"]');
   let frame = await (await page.$('iframe[title="Interactive Math Graph editor"]')).contentFrame();
   await frame.waitForSelector('#add-function');
@@ -44,7 +45,7 @@ try {
   await page.waitForFunction(() => [...document.querySelectorAll('.picture-card button')].some(el => el.textContent.trim() === 'Edit graph'));
   await page.waitForSelector('.preview .svg svg', { timeout: 30000 });
   assert.equal(await page.$('.preview pre[role=alert]'), null);
-  const graphName = await page.evaluate(() => document.querySelector('textarea[aria-label="Question"]').value.match(/\/imgs\/(graph-[^"\n]+)/)[1]);
+  const graphName = (await page.$eval('.cm-content[aria-label="Question"]', sourceText)).match(/\/imgs\/(graph-[^"\n]+)/)[1];
   await click('.editor-workspace .actions button', 'Save');
   const first = await page.evaluate(() => JSON.parse(localStorage.getItem('math-test-bank-v2'))[0]);
   await page.reload({ waitUntil: 'networkidle0' });
@@ -56,7 +57,7 @@ try {
   await input('input[aria-label="y ="]', 'sin(x)', frame);
   await frame.click('#save');
   await page.waitForFunction(() => !document.querySelector('.graph-overlay'));
-  const editedName = await page.evaluate(() => document.querySelector('textarea[aria-label="Question"]').value.match(/\/imgs\/(graph-[^"\n]+)/)[1]);
+  const editedName = (await page.$eval('.cm-content[aria-label="Question"]', sourceText)).match(/\/imgs\/(graph-[^"\n]+)/)[1];
   assert.notEqual(editedName, graphName);
   await click('.editor-workspace .actions button', 'Save');
   const edited = await page.evaluate(() => JSON.parse(localStorage.getItem('math-test-bank-v2'))[0]);
@@ -96,7 +97,7 @@ try {
   await input('input[aria-label="Picture width"]', '35');
   await page.select('select[aria-label="Picture alignment"]', 'right');
   await click('.picture-card button', 'Apply');
-  assert.match(await page.$eval('textarea[aria-label="Question"]', el => el.value), /#align\(right, image\("\/imgs\/renamed-graph", width: 35%\)\)/);
+  assert.match(await page.$eval('.cm-content[aria-label="Question"]', sourceText), /#align\(right, image\("\/imgs\/renamed-graph", width: 35%\)\)/);
   await page.screenshot({ path: '/tmp/testgen-media-cards.png' });
   // Replacing a shared file changes bytes under the same name and refreshes SVG previews.
   await page.evaluate(async () => {
@@ -109,7 +110,7 @@ try {
   await page.waitForSelector('[aria-label="Insert picture"]');
   await click('.sheet .item', `${graphName}.svg`);
   await click('.sheet footer button', 'Replace this picture');
-  assert.match(await page.$eval('textarea[aria-label="Question"]', el => el.value), new RegExp(graphName));
+  assert.match(await page.$eval('.cm-content[aria-label="Question"]', sourceText), new RegExp(graphName));
   await click('.picture-card button', 'Remove from text');
   assert.equal(await page.$('.picture-section'), null);
   await click('.editor-workspace .actions button', 'Save');
@@ -142,7 +143,7 @@ try {
     openInEditor(sourceQuestion, sourceBankId);
     return { sourceBankId, questionId: question.id };
   });
-  await page.waitForFunction(() => document.querySelector('textarea[aria-label="Question"]')?.value.includes('source-photo'));
+  await waitForSource(page, '.cm-content[aria-label="Question"]', 'source-photo', 'includes');
   await page.click('.picture-section > summary');
   await page.waitForSelector('.picture-card .thumbnail img');
   assert.doesNotMatch(await page.$eval('.picture-card', el => el.textContent), /not found/i);
@@ -151,7 +152,8 @@ try {
   assert.match(await page.$eval('.viewer .note', el => el.textContent), /new picture for this question/i);
   await page.click('.viewer .toolbar button[aria-label="Flip horizontal"]');
   await click('.viewer header button', 'Save for this question');
-  await page.waitForFunction(() => !document.querySelector('.viewer') && document.querySelector('textarea[aria-label="Question"]')?.value.includes('source-photo-edited'));
+  await page.waitForSelector('.viewer', { hidden: true });
+  await waitForSource(page, '.cm-content[aria-label="Question"]', 'source-photo-edited', 'includes');
   await page.waitForFunction(async () => (await import('/src/lib/editor/editor-state.svelte.ts')).editor.current?.fields.body.includes('source-photo-edited'));
   const scoped = await page.evaluate(async ({ sourceBankId }) => {
     const { imageStore } = await import('/src/lib/image-store.svelte.ts');
@@ -169,7 +171,7 @@ try {
   assert.match(beforeDormantSave.data, /source-photo-edited/);
   assert.equal(beforeDormantSave.sourceId, dormant.questionId);
   await click('.editor-workspace .actions button', 'Save');
-  await page.waitForFunction(() => !document.querySelector('textarea[aria-label="Question"]') && document.querySelector('.editor-workspace .status')?.textContent.includes('Saved to'));
+  await page.waitForFunction(() => !document.querySelector('.cm-content[aria-label="Question"]') && document.querySelector('.editor-workspace .status')?.textContent.includes('Saved to'));
   const savedDormant = await page.evaluate(async ({ sourceBankId, questionId }) => {
     const { bankWorkspaces } = await import('/src/lib/bank-workspaces.svelte.ts');
     const snapshot = await bankWorkspaces.readBankSnapshot(sourceBankId);

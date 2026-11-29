@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
 import { createServer } from 'vite';
+import { replaceSource, sourceText } from './typst-source-browser.mjs';
 
 const server = await createServer({ server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' });
 await server.listen();
@@ -152,12 +153,9 @@ try {
 
   // The Bank presentation follows the Editor draft and keeps the last good render.
   await page.evaluate(() => { window.location.hash = '#/editor/display-one'; });
-  const questionText = '.editor-workspace textarea[aria-label="Question"]';
+  const questionText = '.editor-workspace .cm-content[aria-label="Question"]';
   await page.waitForSelector(questionText, { visible: true });
-  const setQuestionText = text => page.$eval(questionText, (field, value) => {
-    field.value = value;
-    field.dispatchEvent(new Event('input', { bubbles: true }));
-  }, text);
+  const setQuestionText = text => replaceSource(page, questionText, text);
   const displayedSvg = window => window.$eval('.question', el => el.innerHTML);
   const closeDisplay = async window => {
     const closed = new Promise(resolve => window.once('close', resolve));
@@ -168,7 +166,7 @@ try {
     const question = document.querySelector('.question');
     return question.querySelector('svg') && question.innerHTML !== previous;
   }, { timeout: 60_000 }, old);
-  const original = await page.$eval(questionText, field => field.value);
+  const original = await page.$eval(questionText, sourceText);
   const beforeEdit = await displayedSvg(popup);
   await setQuestionText('What is $6 + 7$?');
   await waitForNewFrame(popup, beforeEdit);

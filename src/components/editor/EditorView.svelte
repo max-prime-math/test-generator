@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { bank } from '../../lib/bank.svelte';
   import { editor } from '../../lib/editor/editor-state.svelte';
+  import { editorSaveKey } from '../../lib/editor/editor-shortcuts';
   import { bankView } from '../../lib/bank-switch-view.svelte';
   import type { EditorDraft } from '../../lib/editor/editor-model';
   import type { Question } from '../../lib/types';
@@ -54,6 +55,8 @@
   let panel = $state<EditorPanel>('navigator');
   let lastRoute = '';
   let current = $derived(editor.current);
+  let questionForm: QuestionForm | undefined = $state();
+  let targetBank = $derived(bankView.banks.find(entry => entry.id === (current?.bankId ?? current?.sourceBankId ?? bankView.activeBankId)));
   /** A question opened from a test in Build: its own toolbar and no navigator. */
   let testEdit = $derived(routeId === TEST_QUESTION_ROUTE ? testQuestionEditor.session : null);
   let homemadeBank = $derived(bankView.banks.find(entry => entry.name.trim().toLowerCase() === HOMEMADE_BANK.toLowerCase()));
@@ -212,17 +215,23 @@
     if (draft) route(draft);
   }
   function keydown(event: KeyboardEvent) {
-    if (!active || importOpen || document.querySelector('[aria-modal="true"]')) return;
-    if (routeId === TEST_NARRATIVE_ROUTE) return;
-    if (testEdit) {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); testQuestionEditor.saveForTest(); }
-      return;
-    }
-    if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') { event.preventDefault(); void save(true); }
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); void save(); }
+    if (!active || importOpen || libraryOpen || document.querySelector('[aria-modal="true"]')) return;
+    if (routeId === TEST_NARRATIVE_ROUTE || !editorSaveKey(event)) return;
+    const saveAndNext = event.key === 'Enter';
+    if (saveAndNext && testEdit) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.repeat) return;
+    if (testEdit) testQuestionEditor.saveForTest();
+    else void save(saveAndNext);
+  }
+  async function jumpToSource(field: 'question' | 'solution', line?: number, column?: number) {
+    panel = 'form';
+    await tick();
+    await questionForm?.focusSource(field, line, column);
   }
 </script>
-<svelte:window onkeydown={keydown} onpagehide={() => void editor.flush()} />
+<svelte:window onkeydowncapture={keydown} onpagehide={() => void editor.flush()} />
 
 {#snippet questions()}
   <details class="defaults">
@@ -246,7 +255,7 @@
   {/if}
   {@const draft = testEdit?.draft ?? current}
   {#if draft}
-    {#key draft.id}<QuestionForm {draft} selectBank={!testEdit} newForTest={Boolean(testEdit?.newQuestion)} lineBreakTarget={testEdit?.lineBreakTarget} />{/key}
+    {#key draft.id}<QuestionForm bind:this={questionForm} {draft} selectBank={!testEdit} newForTest={Boolean(testEdit?.newQuestion)} lineBreakTarget={testEdit?.lineBreakTarget} />{/key}
   {:else}
     <div class="empty">
       <h3>Open or create a question</h3>
@@ -258,7 +267,7 @@
 {#snippet preview()}
   {@const draft = testEdit?.draft ?? current}
   {#key draft?.id}
-    <QuestionPreview {draft} {active} ondisplay={draft ? () => openEditorDisplay(draft) : undefined} />
+    <QuestionPreview {draft} {active} ondisplay={draft ? () => openEditorDisplay(draft) : undefined} onsource={jumpToSource} />
   {/key}
 {/snippet}
 
@@ -300,7 +309,7 @@
   {#if testQuestionEditor.error || testQuestionEditor.storageError}<pre class="error" role="alert">{testQuestionEditor.error || testQuestionEditor.storageError}</pre>{/if}
   {:else}
   <header class="toolbar">
-    <div><strong>Editor</strong>{#if current || editor.status !== 'Draft saved locally'}<span class="status" role="status">{editor.status}{#if editor.lastTrashed && editor.status === 'Draft moved to Recycle bin'} <button class="link" onclick={undoDelete}>Undo</button>{/if}</span>{/if}</div>
+    <div><strong>{targetBank?.name ?? 'Editor'}</strong>{#if current || editor.status !== 'Draft saved locally'}<span class="status" role="status">{editor.status}{#if editor.lastTrashed && editor.status === 'Draft moved to Recycle bin'} <button class="link" onclick={undoDelete}>Undo</button>{/if}</span>{/if}</div>
     <div class="actions"><button onclick={create}>+ New Question</button><button onclick={() => importOpen = true}>Bulk Entry / Import</button><button onclick={() => libraryOpen = true}>Image library</button><button onclick={() => current && route(editor.duplicate(current))} disabled={!current}>Duplicate</button><button onclick={() => remove()} disabled={!current} title={current && editor.isUnchanged(current.id) ? 'Close this question; it has no unsaved edits' : 'Move this draft to the Recycle bin'}>{current && editor.isUnchanged(current.id) ? 'Close' : 'Delete draft'}</button><button onclick={() => void save()} disabled={!current || saving}>Save</button><button class="primary" onclick={() => void save(true)} disabled={!current || saving} title="Ctrl/Cmd + Enter">Save & New</button></div>
   </header>
   {#if editor.storageError || error}<pre class="error" role="alert">{editor.storageError || error}</pre>{/if}

@@ -155,13 +155,14 @@ try {
 
   // 8. Editor: edited bank questions add their bank question; new drafts are skipped and named; bank rows can be checked too.
   await go('#/editor');
+  await page.click('.write-heading button[aria-expanded="false"]');
   await page.waitForSelector('.bank-item');
   const clickText = (selector, text) => page.evaluate((selector, text) => [...document.querySelectorAll(selector)].find(el => el.textContent.trim().startsWith(text)).click(), selector, text);
   await clickText('.bank-item', 'Bravo');
-  await page.waitForSelector('textarea[aria-label="Question"]');
-  await page.focus('textarea[aria-label="Question"]'); await page.keyboard.type(' (edited)');
+  await page.waitForSelector('.cm-content[aria-label="Question"]');
+  await page.focus('.cm-content[aria-label="Question"]'); await page.keyboard.type(' (edited)');
   await clickText('.actions button', '+ New Question');
-  await page.focus('textarea[aria-label="Question"]'); await page.keyboard.type('Brand new draft');
+  await page.focus('.cm-content[aria-label="Question"]'); await page.keyboard.type('Brand new draft');
   await page.waitForFunction(() => document.querySelectorAll('.draft-row').length === 2);
   for (const box of await page.$$('.draft-row input[type="checkbox"]')) await box.click();
   await page.evaluate(() => [...document.querySelectorAll('.bank-row')].find(row => row.textContent.includes('Echo')).querySelector('input').click());

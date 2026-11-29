@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
 import { createServer } from 'vite';
+import { waitForSource } from './typst-source-browser.mjs';
 
 const server = await createServer({ server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' });
 await server.listen();
@@ -39,22 +40,22 @@ try {
   await page.evaluate(async () => { const { editor } = await import('/src/lib/editor/editor-state.svelte.ts'); editor.deleteForever('legacy-edit'); });
   const rows = () => page.$$eval('.draft-row .item span', spans => spans.map(span => span.textContent));
   const clickText = (selector, text) => page.evaluate((selector, text) => [...document.querySelectorAll(selector)].find(el => el.textContent.trim().startsWith(text)).click(), selector, text);
-  const typeInQuestion = async text => { await page.focus('textarea[aria-label="Question"]'); await page.keyboard.type(text); };
+  const typeInQuestion = async text => { await page.focus('.cm-content[aria-label="Question"]'); await page.keyboard.type(text); };
 
   // 1. Opening a bank question, or saving an edit, never leaves a draft behind.
   await clickText('.bank-item', 'Bank question one');
-  await page.waitForSelector('textarea[aria-label="Question"]');
+  await page.waitForSelector('.cm-content[aria-label="Question"]');
   assert.deepEqual(await rows(), [], 'an unedited bank question is not a draft');
   assert.ok((await page.$eval('.draft-heading', el => el.textContent)).includes('changes you make become a draft'));
   await typeInQuestion(' edited');
   await page.waitForFunction(() => document.querySelectorAll('.draft-row').length === 1);
   await clickText('.actions button', 'Save');
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('math-test-bank-v2'))[0].body === 'Bank question one edited');
-  await page.waitForFunction(() => document.querySelector('textarea[aria-label="Question"]')?.value === 'Bank question one edited');
+  await waitForSource(page, '.cm-content[aria-label="Question"]', 'Bank question one edited');
   assert.deepEqual(await rows(), [], 'after saving, the reopened question is not a draft');
   // Moving to another question closes the unedited view without a trace.
   await clickText('.bank-item', 'Bank question two');
-  await page.waitForFunction(() => document.querySelector('textarea[aria-label="Question"]')?.value === 'Bank question two');
+  await waitForSource(page, '.cm-content[aria-label="Question"]', 'Bank question two');
   assert.equal(await page.evaluate(async () => (await import('/src/lib/editor/editor-state.svelte.ts')).editor.session.drafts.length), 1, 'only the open view exists');
 
   // 2. Delete from the toolbar moves a draft to the Recycle bin, with Undo.
@@ -65,7 +66,7 @@ try {
   await page.waitForSelector('.recycle-bin');
   assert.ok(!(await rows()).some(text => text.includes('Draft to recycle')));
   await clickText('.status .link', 'Undo');
-  await page.waitForFunction(() => document.querySelector('textarea[aria-label="Question"]')?.value === 'Draft to recycle');
+  await waitForSource(page, '.cm-content[aria-label="Question"]', 'Draft to recycle');
   assert.ok((await rows()).includes('Draft to recycle'), 'Undo restores the draft');
   assert.equal(await page.$('.recycle-bin'), null);
 
@@ -84,7 +85,7 @@ try {
   assert.ok(trash[0].startsWith('Second draft') && trash[0].includes('30 days left'), `newest first with days left: ${trash}`);
   await page.evaluate(() => document.querySelector('.recycle-bin').open = true);
   await page.evaluate(() => [...document.querySelectorAll('.trash-row')].find(row => row.textContent.includes('Draft to recycle')).querySelector('button').click());
-  await page.waitForFunction(() => document.querySelector('textarea[aria-label="Question"]')?.value === 'Draft to recycle');
+  await waitForSource(page, '.cm-content[aria-label="Question"]', 'Draft to recycle');
   await page.evaluate(() => [...document.querySelectorAll('.trash-row')].find(row => row.textContent.includes('Second draft')).querySelector('.danger').click());
   await page.waitForFunction(() => !document.querySelector('.recycle-bin'));
 

@@ -1,6 +1,6 @@
 <script lang="ts">
   import PictureStrip from '../media/PictureStrip.svelte';
-  import EditorTextarea from './EditorTextarea.svelte';
+  import TypstSource from './TypstSource.svelte';
   import { rearrangeChoices } from '../../lib/editor/editor-model';
   let { choices = $bindable({}), answer = $bindable(''), context = 'choice', imageBankId }: { choices?: Record<string, string>; answer?: string; context?: string; imageBankId?: string } = $props();
   function reorder(order: string[]) { ({ choices, answer } = rearrangeChoices(choices, answer, order)); }
@@ -17,7 +17,7 @@
     <div class="choice" class:correct={answer === letter}>
       <label class="correct-control"><input type="radio" name="editor-correct-choice" checked={answer === letter} onchange={() => answer = letter} aria-label="Mark {letter} correct" />{letter}</label>
       <div class="choice-text">
-        <EditorTextarea rows={2} bind:value={choices[letter]} label="Choice {letter}" placeholder="Choice {letter} · Typst markup" />
+        <TypstSource rows={2} bind:value={choices[letter]} label="Choice {letter}" placeholder="Choice {letter} · Typst markup" />
       </div>
       <div class="tools">
         <button onclick={() => move(index, -1)} disabled={index === 0} aria-label="Move {letter} up">↑</button>

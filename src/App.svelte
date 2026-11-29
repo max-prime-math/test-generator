@@ -35,7 +35,7 @@
   const MOBILE_QUERY = '(max-width: 760px)';
 
   type Tab = 'bank' | 'editor' | 'build' | 'generate' | 'gradebook';
-  type SettingsTab = 'github' | 'theme' | 'builder' | 'more';
+  type SettingsTab = 'github' | 'theme' | 'builder' | 'editor' | 'more';
 
   function isMobileViewport(): boolean {
     return window.matchMedia(MOBILE_QUERY).matches;
