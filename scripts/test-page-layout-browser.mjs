@@ -334,7 +334,7 @@ try {
   };
   const equationLayouts = await page.evaluate(async equations => {
     const { defaultTestConfig } = await import('/src/lib/types.ts');
-    const { EQUATION_OVERFLOW_SELECTOR, generateTypst, generateAnswerKeyPage, generateVersionedAnswerKeyPage } = await import('/src/lib/typst/template.ts');
+    const { EQUATION_LAYOUT_SELECTOR, generateTypst, generateAnswerKeyPage, generateVersionedAnswerKeyPage } = await import('/src/lib/typst/template.ts');
     const { compile, compileSvg, queryValues } = await import('/src/lib/typst/compiler.ts');
     const marker = id => `#layout(size => [#metadata((id: "${id}", width: size.width / 1pt, page: here().page(), y: here().position().y / 1pt))<equation-region>])`;
     const question = (id, stem, solution = '$ x = 0 $') => ({
@@ -348,23 +348,28 @@ try {
       ...defaultTestConfig(), pageColumns: 2, answerKeyColumns: 2, showAnswerKey: true, columnRule: true,
       answerSpace: 0, keepQuestionsTogether: true, keepSolutionsTogether: true,
     };
-    const options = { selector: EQUATION_OVERFLOW_SELECTOR };
-    const readOverflow = async config => {
-      const source = generateTypst(config, questions, [], { checkEquationOverflow: true });
+    const options = { selector: EQUATION_LAYOUT_SELECTOR };
+    const readMeasurements = async (config, items = questions) => {
+      const source = generateTypst(config, items, [], { checkEquationOverflow: true });
       const { error, values } = await compileSvg(source, options);
       if (error) throw new Error(error);
-      return values.map(({ id, scope }) => `${scope}:${id}`).sort();
+      return values;
     };
-    const baseline = await readOverflow(config);
+    const overflowIds = values => values.filter(({ scale }) => scale === null).map(({ id, scope }) => `${scope}:${id}`).sort();
+    const baseline = overflowIds(await readMeasurements(config));
     const fixed = {
       ...config, equationLayoutOverrides: { near: 'reclaim-indent', wide: 'full-width', moderate: 'shrink' },
       solutionEquationLayoutOverrides: { wide: 'full-width' },
     };
-    const fixedOverflow = await readOverflow(fixed);
-    const tooWideToShrink = await readOverflow({
+    const fixedOverflow = overflowIds(await readMeasurements(fixed));
+    const smallerThanSixty = (await readMeasurements({
       ...fixed, equationLayoutOverrides: { ...fixed.equationLayoutOverrides, wide: 'shrink' },
       solutionEquationLayoutOverrides: { wide: 'shrink' },
-    });
+    })).filter(({ id }) => id === 'wide');
+    const veryWide = `$ ${Array(22).fill('x^2').join(' + ')} = 0 $`;
+    const smallerThanHalf = await readMeasurements({
+      ...config, equationLayoutOverrides: { 'very-wide': 'shrink' }, solutionEquationLayoutOverrides: { 'very-wide': 'shrink' },
+    }, [question('very-wide', veryWide, veryWide)]);
     const combined = generateTypst(fixed, questions);
     const regions = await queryValues(combined, '<equation-region>');
     const previewRegions = await queryValues(
@@ -378,11 +383,14 @@ try {
       if (!pdfUrl) throw new Error('Equation layout did not produce a PDF');
       URL.revokeObjectURL(pdfUrl);
     }
-    return { baseline, fixedOverflow, tooWideToShrink, regions, previewRegions };
+    return { baseline, fixedOverflow, smallerThanSixty, smallerThanHalf, regions, previewRegions };
   }, equations);
   assert.deepEqual(equationLayouts.baseline, ['question:moderate', 'question:near', 'question:wide', 'solution:wide']);
   assert.deepEqual(equationLayouts.fixedOverflow, [], 'the three fixes clear the warnings when they fit');
-  assert.deepEqual(equationLayouts.tooWideToShrink, ['question:wide', 'solution:wide'], 'shrink keeps the warning when 60% is too small');
+  for (const [limit, measurements] of [[0.6, equationLayouts.smallerThanSixty], [0.5, equationLayouts.smallerThanHalf]]) {
+    assert.deepEqual(measurements.map(({ scope }) => scope).sort(), ['question', 'solution']);
+    assert.ok(measurements.every(({ scale }) => scale > 0 && scale < limit), `both equations shrink below ${limit * 100}% when needed`);
+  }
   assert.deepEqual(equationLayouts.previewRegions, equationLayouts.regions, 'fixed items print in the same positions as preview');
   const regions = Object.fromEntries(equationLayouts.regions.map(({ id, ...rest }) => [id, rest]));
   for (const scope of ['question', 'solution']) {
@@ -416,8 +424,9 @@ try {
     `::-p-xpath(//*[@data-selected-id="equation-warning"]//details[@data-equation-scope="${scope}"]//button[normalize-space()="${text}" and not(@disabled)])`;
   const waitForMode = (scope, mode) => page.waitForFunction((selector, text) => {
     const item = document.querySelector(selector);
+    const status = item?.querySelector('summary [role="status"]')?.textContent.trim();
     return item?.closest('.equation-notices')?.getAttribute('aria-busy') === 'false'
-      && item.querySelector('summary [role="status"]')?.textContent.trim() === text;
+      && (text === 'Shrink to fit' ? /^Shrunk to \d+%$/.test(status ?? '') : status === text);
   }, {}, notice(scope), mode);
   await page.click('#picker-tab-browse');
   await page.waitForSelector('.review-equations', { visible: true });
@@ -530,8 +539,11 @@ try {
     { 'bulk-first': 'shrink', 'bulk-fits': 'reclaim-indent', 'bulk-next-page': 'shrink' },
   ], 'bulk shrink updates both scopes across pages and preserves layouts on fitting questions');
   await page.waitForFunction(() => document.querySelector('.review-equations')?.textContent.includes('(1)'));
-  assert.equal(await page.$(shrinkAll), null, 'the only remaining warning is already set to shrink');
-  assert.match(await page.$eval('[data-selected-id="bulk-first"] [data-equation-scope="solution"]', notice => notice.textContent), /60% size/);
+  assert.equal(await page.$(shrinkAll), null, 'the remaining small-print notice needs no further shrinking');
+  const smallSolution = '[data-selected-id="bulk-first"] [data-equation-scope="solution"].small-print';
+  assert.match(await page.$eval(smallSolution, notice => notice.textContent), /Shrunk to \d+%/);
+  assert.match(await page.$eval(smallSolution, notice => notice.textContent), /hard to read in print/);
+  assert.equal(await page.$('.equation-notices .overflowing'), null);
   await page.click('button[aria-label="Undo"]');
   assert.deepEqual(await bulkLayouts(), beforeBulk, 'one Undo restores both override maps');
   console.log('Page layout passed: column flow, question grouping, card-local points and equation fixes, PDF, and persistence.');

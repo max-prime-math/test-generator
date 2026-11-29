@@ -7,7 +7,7 @@
   import { CLASSES, DEMO_CLASSES, findSection } from '../lib/curriculum';
   import { customClasses } from '../lib/custom-classes.svelte';
   import { type EquationLayout, type GradebookSection, type McqChoiceColumns, type Question, type PageNumberPlacement, type SavedTest, type TestType } from '../lib/types';
-  import { displayMathRules, generateTypst, generatePreamble, generateAnswerKeyPage, hasMcqAnswers, pointsTotalPreview, questionLabels, sortQuestions, usesDefaultAnswerSpaceFill, EQUATION_OVERFLOW_SELECTOR, MCQ_POSITION_SELECTOR, MIN_EQUATION_SCALE_PERCENT, type EquationOverflow, type EquationScope, type McqPosition } from '../lib/typst/template';
+  import { displayMathRules, generateTypst, generatePreamble, generateAnswerKeyPage, groupTestItems, hasMcqAnswers, pointsTotalPreview, questionLabels, sortQuestions, usesDefaultAnswerSpaceFill, EQUATION_LAYOUT_SELECTOR, MCQ_POSITION_SELECTOR, SMALL_EQUATION_SCALE_PERCENT, type EquationLayoutMeasurement, type EquationLayoutTarget, type EquationScope, type McqPosition } from '../lib/typst/template';
   import { queryValues } from '../lib/typst/compiler';
   import { appState } from '../lib/app-state.svelte';
   import { fuzzyScoreMultiLower, narrativeIndex, narrativeSearchText, questionSearchText } from '../lib/search-index';
@@ -15,7 +15,7 @@
   import { editor, openInEditor } from '../lib/editor/editor-state.svelte';
   import { sameTestChoices, testQuestionEditor } from '../lib/editor/test-question-edit.svelte';
   import { testNarrativeEditor } from '../lib/editor/test-narrative-edit.svelte';
-  import { testContentItems } from '../lib/test-narratives';
+  import { narrativeBreaks, testContentItems } from '../lib/test-narratives';
   import { createId } from '../lib/id';
   import { testLibrary } from '../lib/test-library.svelte';
   import { testEditor } from '../lib/test-editor.svelte';
@@ -477,6 +477,9 @@
   let selectedPageStart = $derived(Math.min(selectedPage, selectedPageCount - 1) * PICKER_PAGE_SIZE);
   let selectedPageItems = $derived(selectedItems.slice(selectedPageStart, selectedPageStart + PICKER_PAGE_SIZE));
   let selectedList = $state<HTMLDivElement>();
+  let collapsedOptions = $state(new Set<string>());
+  let numberMove = $state<{ id: string; value: string; error: string } | null>(null);
+  let numberMoveConfig: typeof config | undefined;
   $effect(() => {
     const lastPage = selectedPageCount - 1;
     if (selectedPage > lastPage) selectedPage = lastPage;
@@ -491,6 +494,92 @@
   function showSelectedItem(id: string) {
     const index = selectedItems.findIndex(item => item.id === id);
     if (index >= 0) showSelectedPage(Math.floor(index / PICKER_PAGE_SIZE));
+  }
+
+  function toggleSelectedOptions(id: string) {
+    const next = new Set(collapsedOptions);
+    if (!next.delete(id)) next.add(id);
+    collapsedOptions = next;
+  }
+
+  function numberedItems(questions = selectedQuestions) {
+    return groupTestItems(questions, testNarratives, config.startNumber ?? 1, narrativeBreaks(config));
+  }
+
+  function selectedCard(id: string) {
+    return selectedList?.querySelector<HTMLElement>(`[data-selected-id="${CSS.escape(id)}"]`) ?? null;
+  }
+
+  async function startNumberMove(id: string) {
+    const item = numberedItems().find(group => group.questions.some(question => question.id === id));
+    if (!item || testEditor.transitioning) return;
+    numberMoveConfig = config;
+    numberMove = { id, value: String(item.number), error: '' };
+    await tick();
+    const input = selectedCard(id)?.querySelector<HTMLInputElement>('.sel-number-input');
+    input?.focus();
+    input?.select();
+  }
+
+  async function finishNumberMove(id: string, restoreFocus = true) {
+    if (numberMove?.id !== id) return;
+    numberMove = null;
+    numberMoveConfig = undefined;
+    if (!restoreFocus) return;
+    await tick();
+    selectedCard(id)?.querySelector<HTMLButtonElement>('[data-move-by-number]')?.focus({ preventScroll: true });
+  }
+
+  async function moveToQuestionNumber(move: NonNullable<typeof numberMove>) {
+    if (numberMoveConfig !== config || testEditor.transitioning) {
+      await finishNumberMove(move.id);
+      return;
+    }
+    const items = numberedItems();
+    const first = config.startNumber ?? 1;
+    const target = Number(move.value) - first;
+    if (!/^[0-9]+$/.test(move.value.trim()) || !Number.isInteger(target) || target < 0 || target >= items.length) {
+      move.error = `Enter a question number from ${first} to ${first + items.length - 1}.`;
+      return;
+    }
+    const from = items.findIndex(item => item.questions.some(question => question.id === move.id));
+    if (from < 0 || from === target) {
+      await finishNumberMove(move.id);
+      return;
+    }
+    const [item] = items.splice(from, 1);
+    items.splice(target, 0, item);
+    const order = items.flatMap(group => group.questions);
+    const sorted = sortQuestions(order, config, testNarratives);
+    if (sorted.some((question, index) => question.id !== order[index].id)) {
+      move.error = 'Turn off MCQs first to move between question types.';
+      return;
+    }
+    const regrouped = numberedItems(sorted);
+    if (regrouped.length !== items.length || regrouped.some((group, index) => group.questions.length !== items[index].questions.length)) {
+      move.error = 'That move would join or split questions that share instructions.';
+      return;
+    }
+    const ids = order.map(question => question.id);
+    const visible = new Set(ids);
+    let index = 0;
+    config.selectedIds = config.selectedIds.map(id => visible.has(id) ? ids[index++] : id);
+    testEditor.checkpoint();
+    showSelectedItem(move.id);
+    await finishNumberMove(move.id);
+    void revealLocatedQuestion(() => selectedCard(move.id));
+  }
+
+  function handleNumberMoveKey(event: KeyboardEvent) {
+    if (!numberMove) return;
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      void moveToQuestionNumber(numberMove);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      void finishNumberMove(numberMove.id);
+    }
   }
   let pointsTotalPreviewText = $derived(pointsTotalPreview(config, selectedTotal));
   let selectedBonusTotal = $derived(selectedQuestions.filter((q) => isBonusQuestion(q.id)).reduce((sum, q) => sum + questionPointValue(q), 0));
@@ -654,7 +743,7 @@
     setDisplayOrder(ids);
     showSelectedItem(id);
     await tick();
-    const card = selectedList?.querySelector(`[data-selected-id="${CSS.escape(id)}"]`);
+    const card = selectedCard(id);
     const buttons = card?.querySelectorAll<HTMLButtonElement>('[data-move]');
     const button = buttons?.[direction === -1 ? 0 : 1];
     const next = button?.disabled ? buttons?.[direction === -1 ? 1 : 0] : button;
@@ -843,23 +932,32 @@
   let previewLayout = $state.raw<{ source: string; values: unknown[] | null }>();
   let checkedEquationValues = $derived(previewLayout?.source === (equationPreviewSource ?? typstSource) ? previewLayout.values : null);
   let equationsReady = $derived(checkedEquationValues !== null);
-  let equationOverflows = $derived.by(() => {
-    const overflows = new Map<string, Set<EquationScope>>();
+  let equationMeasurements = $derived.by(() => {
+    const measurements = new Map<string, Map<EquationScope, number | null>>();
     for (const value of checkedEquationValues ?? []) {
       if (!value || typeof value !== 'object') continue;
-      const { id, scope } = value as Partial<EquationOverflow>;
+      const { id, scope, scale } = value as Partial<EquationLayoutMeasurement>;
       if (typeof id !== 'string' || (scope !== 'question' && scope !== 'solution') || !equationLabels.has(id)) continue;
-      const scopes = overflows.get(id) ?? new Set<EquationScope>();
-      scopes.add(scope);
-      overflows.set(id, scopes);
+      if (scale !== null && (typeof scale !== 'number' || !Number.isFinite(scale) || scale <= 0 || scale >= 1)) continue;
+      const scopes = measurements.get(id) ?? new Map<EquationScope, number | null>();
+      const previous = scopes.get(scope);
+      if (previous === undefined || scale === null || (previous !== null && scale < previous)) scopes.set(scope, scale);
+      measurements.set(id, scopes);
     }
-    return overflows;
+    return measurements;
   });
+  function isSmallEquation(scale: number | null | undefined) {
+    return typeof scale === 'number' && scale * 100 < SMALL_EQUATION_SCALE_PERCENT;
+  }
+  let equationReviewIds = $derived(new Set(
+    [...equationMeasurements].filter(([, scopes]) => [...scopes.values()].some(scale => scale === null || isSmallEquation(scale)))
+      .map(([id]) => id),
+  ));
   let pendingEquationShrinks = $derived.by(() => {
-    const pending: EquationOverflow[] = [];
-    for (const [id, scopes] of equationOverflows) {
-      for (const scope of scopes) {
-        if (config[equationOverrideKey[scope]]?.[id] !== 'shrink') pending.push({ id, scope });
+    const pending: EquationLayoutTarget[] = [];
+    for (const [id, scopes] of equationMeasurements) {
+      for (const [scope, scale] of scopes) {
+        if (scale === null && config[equationOverrideKey[scope]]?.[id] !== 'shrink') pending.push({ id, scope });
       }
     }
     return pending;
@@ -869,20 +967,24 @@
     const scopes: EquationScope[] = [];
     if (config.pageColumns === 2) scopes.push('question');
     if (config.showAnswerKey && config.answerKeyColumns === 2) scopes.push('solution');
-    return scopes.map(scope => ({
-      id, scope,
-      overflow: equationOverflows.get(id)?.has(scope) ?? false,
-      mode: config[equationOverrideKey[scope]]?.[id],
-    })).filter(notice => notice.overflow || notice.mode);
+    return scopes.map(scope => {
+      const scale = equationMeasurements.get(id)?.get(scope);
+      return {
+        id, scope, scale,
+        overflow: scale === null,
+        smallPrint: isSmallEquation(scale),
+        mode: config[equationOverrideKey[scope]]?.[id],
+      };
+    }).filter(notice => notice.scale !== undefined || notice.mode);
   }
 
   async function reviewEquationWarnings() {
-    const id = selectedQuestions.find(q => equationOverflows.has(q.id))?.id;
+    const id = selectedQuestions.find(q => equationReviewIds.has(q.id))?.id;
     if (!id) return;
     selectPickerTab('selected');
     showSelectedItem(id);
     const card = await revealLocatedQuestion(() => selectedList?.querySelector<HTMLElement>(`[data-selected-id="${CSS.escape(id)}"]`) ?? null);
-    card?.querySelector<HTMLElement>('.overflowing summary')?.focus({ preventScroll: true });
+    card?.querySelector<HTMLElement>('.overflowing summary, .small-print summary')?.focus({ preventScroll: true });
   }
 
   function shrinkAllWideEquations() {
@@ -898,7 +1000,7 @@
     document.getElementById(`picker-tab-${pickerTab}`)?.focus({ preventScroll: true });
   }
 
-  function setEquationLayout(event: MouseEvent, { id, scope }: EquationOverflow, mode?: EquationLayout) {
+  function setEquationLayout(event: MouseEvent, { id, scope }: EquationLayoutTarget, mode?: EquationLayout) {
     if (testEditor.transitioning || !equationLabels.has(id)) return;
     const button = event.currentTarget as HTMLButtonElement;
     if (mode) button.closest('details')?.querySelector('summary')?.focus();
@@ -910,7 +1012,7 @@
     testEditor.checkpoint();
   }
 
-  function editOverflowingEquation({ id, scope }: EquationOverflow) {
+  function editOverflowingEquation({ id, scope }: EquationLayoutTarget) {
     const question = questionsById.get(id);
     const label = equationLabels.get(id);
     if (question && label) testQuestionEditor.start(question, label, scope);
@@ -2022,7 +2124,7 @@ ${body}`;
       {active}
       source={typstSource}
       previewSource={equationPreviewSource}
-      previewSelector={equationPreviewSource?.includes(EQUATION_OVERFLOW_SELECTOR) ? EQUATION_OVERFLOW_SELECTOR : undefined}
+      previewSelector={equationPreviewSource?.includes(EQUATION_LAYOUT_SELECTOR) ? EQUATION_LAYOUT_SELECTOR : undefined}
       onPreviewValues={(source, values) => previewLayout = { source, values }}
       {testOnlySource}
       {answerKeySource}
@@ -2049,20 +2151,27 @@ ${body}`;
       <section class="equation-notices" aria-label="Equation layout" aria-busy={!equationsReady}>
         {#each notices as notice (notice.scope)}
           {@const target = notice.scope === 'solution' ? 'Solution equation' : 'Question equation'}
-          <details data-equation-scope={notice.scope} open={notice.overflow} class:overflowing={notice.overflow}>
+          {@const percent = typeof notice.scale === 'number' ? Math.floor(notice.scale * 100) : null}
+          <details data-equation-scope={notice.scope} open={notice.overflow || notice.smallPrint}
+            class:overflowing={notice.overflow} class:small-print={notice.smallPrint}>
             <summary>
               <strong>{target}</strong>
-              <span role="status">{notice.overflow ? 'Too wide' : equationFixes.find(fix => fix.mode === notice.mode)?.label}</span>
+              <span role="status">
+                {#if notice.overflow}Too wide
+                {:else if percent !== null}Shrunk to {percent < 1 ? 'less than 1%' : `${percent}%`}
+                {:else}{equationFixes.find(fix => fix.mode === notice.mode)?.label}
+                {/if}
+              </span>
             </summary>
             <div class="equation-actions">
               {#each equationFixes as fix (fix.mode)}
                 {#if fix.mode !== 'reclaim-indent' || equationIndentEnabled || notice.mode === fix.mode}
                   <button class="ghost tiny" aria-pressed={notice.mode === fix.mode} disabled={testEditor.transitioning}
-                    title={fix.mode === 'shrink' ? `Shrink overflowing equations to at least ${MIN_EQUATION_SCALE_PERCENT}% of their original size` : undefined}
+                    title={fix.mode === 'shrink' ? 'Reduce overflowing equations to fit the available width' : undefined}
                     onclick={event => setEquationLayout(event, notice, fix.mode)}>{fix.label}</button>
                 {/if}
               {/each}
-              {#if notice.overflow}
+              {#if notice.overflow || notice.smallPrint}
                 <button class="ghost tiny" disabled={testEditor.transitioning} onclick={() => editOverflowingEquation(notice)}>Add a line break in Editor</button>
               {/if}
               {#if notice.mode}
@@ -2070,7 +2179,9 @@ ${body}`;
               {/if}
             </div>
             {#if notice.overflow && notice.mode === 'shrink'}
-              <p>The equation needs more room at {MIN_EQUATION_SCALE_PERCENT}% size.</p>
+              <p>There’s no usable width here. Try Full width or add a line break.</p>
+            {:else if notice.smallPrint}
+              <p>This may be hard to read in print. Try Full width or add a line break.</p>
             {/if}
           </details>
         {/each}
@@ -2116,9 +2227,9 @@ ${body}`;
           {#if selectedBonusTotal > 0} · +{selectedBonusTotal} bonus{/if}
           {#if config.customNarratives?.length} · {config.customNarratives.length} narrative{config.customNarratives.length === 1 ? '' : 's'}{/if}
         </span>
-        {#if equationOverflows.size}
+        {#if equationReviewIds.size}
           <div class="equation-review-actions">
-            <button class="ghost tiny review-equations" onclick={reviewEquationWarnings}>Review layout ({equationOverflows.size})</button>
+            <button class="ghost tiny review-equations" onclick={reviewEquationWarnings}>Review layout ({equationReviewIds.size})</button>
             {#if pendingEquationShrinks.length}
               <button class="ghost tiny" onclick={shrinkAllWideEquations} disabled={testEditor.transitioning}
                 title="Use Shrink to fit for every question or solution flagged as too wide">Shrink all to fit</button>
@@ -2177,6 +2288,7 @@ ${body}`;
                 aria-label="Question {label}"
                 data-selected-id={q.id}
                 data-display-question-id={q.id}
+                class:options-collapsed={collapsedOptions.has(q.id)}
                 class:drag-over={dragOverId === q.id}
                 class:dragging={dragFromId === q.id}
                 draggable={true}
@@ -2200,40 +2312,60 @@ ${body}`;
               >
                 <div class="sel-item-top">
                   <span class="drag-handle" aria-hidden="true">⠿</span>
-                  <strong class="sel-num">{label}</strong>
+                  {#if numberMove?.id === q.id}
+                    <input class="sel-number-input" type="text" inputmode="numeric" bind:value={numberMove.value}
+                      aria-label="Move question {label} to number" title="Enter a destination number and press Enter"
+                      aria-invalid={Boolean(numberMove.error)} aria-describedby={numberMove.error ? `move-number-error-${q.id}` : undefined}
+                      oninput={() => { if (numberMove) numberMove.error = ''; }}
+                      onkeydown={handleNumberMoveKey} onblur={() => finishNumberMove(q.id, false)} />
+                  {:else}
+                    <button type="button" class="sel-num" data-move-by-number aria-label="Move question {label} by number"
+                      title={typeof label === 'string' && /[a-z]$/.test(label) ? 'Move the whole question group by number' : 'Move this question by number'}
+                      onclick={() => startNumberMove(q.id)} disabled={testEditor.transitioning}>{label}</button>
+                  {/if}
                   {#if isBonusQuestion(q.id)}<span class="sel-bonus">Bonus</span>{/if}
                   <div class="sel-actions">
+                    <button class="ghost tiny sel-options-toggle" aria-label="Options for question {label}"
+                      aria-controls="selected-options-{q.id}" aria-expanded={!collapsedOptions.has(q.id)}
+                      onclick={() => toggleSelectedOptions(q.id)}>Options</button>
                     <button class="ghost tiny" data-edit-selected aria-label="Edit question {label}"
                       onclick={() => testQuestionEditor.start(q, label)}>Edit</button>
                     <DisplayModeButton compact onopen={() => openBuildDisplay(q, selectedQuestions, 'selected')} label="Open question {label} in the display window" />
                   </div>
                 </div>
+                {#if numberMove?.id === q.id && numberMove.error}
+                  <p class="sel-number-error" id="move-number-error-{q.id}" role="alert">{numberMove.error}</p>
+                {/if}
                 <div class="sel-content">
                   <div class="sel-body"><QuestionSnippet body={q.parts ? q.parts.stem || q.body || q.parts.items[0]?.body : q.body} /></div>
                   {@render equationLayoutNotices(q.id)}
                 </div>
-                <div class="sel-layout">
-                  <QuestionPointsControl question={q} {label} disabled={testEditor.transitioning}
-                    oncommit={(points, path) => testEditor.setQuestionPoints(questionsById.get(q.id) ?? q, points, path)} />
-                  <div class="sel-space">
-                    <span class="sel-field-label">Answer space</span>
-                    <div class="sel-space-control">
-                      <label class="space-value">
-                        <input
-                          type="number" min="0" max="20" step="0.5"
-                          class:overridden={hasOverride(q.id)}
-                          value={config.answerSpaceFill && usesFill ? undefined : getSpace(q.id)}
-                          placeholder={config.answerSpaceFill && usesFill ? 'Fill' : undefined}
-                          oninput={(e) => setSpace(q.id, e.currentTarget.value)}
-                          aria-label="Answer space in centimeters"
-                        />
-                        <span class="space-unit" style:visibility={config.answerSpaceFill && usesFill ? 'hidden' : undefined}>cm</span>
-                      </label>
-                      <button class="ghost tiny space-fill" class:active={usesFill} aria-label="Fill remaining answer space"
-                        aria-pressed={usesFill} onclick={() => toggleVfill(q.id)}>Fill</button>
-                      <button class="ghost tiny space-break" class:active={hasPageBreak(q.id)} aria-pressed={hasPageBreak(q.id)}
-                        aria-label={config.pageColumns === 2 ? 'Column break after this question' : 'Page break after this question'}
-                        onclick={() => togglePageBreak(q.id)}>Break</button>
+                <div class="sel-layout" id="selected-options-{q.id}" hidden={collapsedOptions.has(q.id)}>
+                  <div class="sel-layout-controls">
+                    <div class="sel-points-control">
+                      <QuestionPointsControl question={q} {label} disabled={testEditor.transitioning}
+                        oncommit={(points, path) => testEditor.setQuestionPoints(questionsById.get(q.id) ?? q, points, path)} />
+                    </div>
+                    <div class="sel-space">
+                      <span class="sel-field-label">Answer space</span>
+                      <div class="sel-space-control">
+                        <label class="space-value">
+                          <input
+                            type="number" min="0" max="20" step="0.5"
+                            class:overridden={hasOverride(q.id)}
+                            value={config.answerSpaceFill && usesFill ? undefined : getSpace(q.id)}
+                            placeholder={config.answerSpaceFill && usesFill ? 'Fill' : undefined}
+                            oninput={(e) => setSpace(q.id, e.currentTarget.value)}
+                            aria-label="Answer space in centimeters"
+                          />
+                          <span class="space-unit" style:visibility={config.answerSpaceFill && usesFill ? 'hidden' : undefined}>cm</span>
+                        </label>
+                        <button class="ghost tiny space-fill" class:active={usesFill} aria-label="Fill remaining answer space"
+                          aria-pressed={usesFill} onclick={() => toggleVfill(q.id)}>Fill</button>
+                        <button class="ghost tiny space-break" class:active={hasPageBreak(q.id)} aria-pressed={hasPageBreak(q.id)}
+                          aria-label={config.pageColumns === 2 ? 'Column break after this question' : 'Page break after this question'}
+                          onclick={() => togglePageBreak(q.id)}>Break</button>
+                      </div>
                     </div>
                   </div>
                   {#if Object.keys(config.choiceOverrides[q.id]?.choices ?? q.choices ?? {}).length >= 2}
@@ -2248,45 +2380,45 @@ ${body}`;
                       </select>
                     </label>
                   {/if}
-                </div>
-                <details class="sel-more">
-                  <summary aria-label="More actions for question {label}">More actions</summary>
-                  <div class="sel-secondary-actions">
-                    {#if selectedItems.length > 1}
-                      <button class="ghost tiny" data-move aria-label="Move question {label} up" disabled={!canMoveSelectedItem(contentIndex, -1)}
-                        onclick={() => moveSelectedItem(q.id, -1)}>↑ Move up</button>
-                      <button class="ghost tiny" data-move aria-label="Move question {label} down" disabled={!canMoveSelectedItem(contentIndex, 1)}
-                        onclick={() => moveSelectedItem(q.id, 1)}>↓ Move down</button>
-                    {/if}
-                    <button class="ghost tiny" onclick={() => addNarrative(q.id)} aria-label="Add narrative after question {label}">Add narrative</button>
-                    {#if getChoices(q)}
-                      <button class="ghost tiny" class:shuffled={!!config.choiceOverrides[q.id]}
-                        onclick={() => shuffleChoices(q)} title="Shuffle answer choice order">Shuffle choices</button>
-                    {/if}
-                    <button class="ghost tiny" class:active={swapFor === q.id} onclick={() => swapFor = swapFor === q.id ? null : q.id}
-                      aria-label="Swap question {label}" aria-expanded={swapFor === q.id}>Swap question</button>
-                    <button class="ghost tiny" aria-pressed={isBonusQuestion(q.id)} onclick={() => toggleBonusQuestion(q.id)}>Bonus</button>
-                    <button class="ghost tiny danger-text" aria-label="Remove question {label} from test" onclick={() => toggleQuestion(q.id)}>Remove</button>
-                  </div>
-                  {#if swapFor === q.id}
-                    {@const matches = alternatives(q).slice(0, 12)}
-                    <div class="swap-list">
-                      {#if q.indicators?.length}
-                        <div class="swap-indicators">{#each q.indicators as id}<span title={indicatorCatalog.get(id) ? indicatorLabel(indicatorCatalog.get(id)!) : ''}>{id}</span>{/each}</div>
+                  <details class="sel-more">
+                    <summary aria-label="More actions for question {label}">More actions</summary>
+                    <div class="sel-secondary-actions">
+                      {#if selectedItems.length > 1}
+                        <button class="ghost tiny" data-move aria-label="Move question {label} up" disabled={!canMoveSelectedItem(contentIndex, -1)}
+                          onclick={() => moveSelectedItem(q.id, -1)}>↑ Move up</button>
+                        <button class="ghost tiny" data-move aria-label="Move question {label} down" disabled={!canMoveSelectedItem(contentIndex, 1)}
+                          onclick={() => moveSelectedItem(q.id, 1)}>↓ Move down</button>
                       {/if}
-                      {#each matches as match (match.question.id)}
-                        <button class="swap-option" onclick={() => swapQuestion(q, match.question)}
-                          onmouseenter={(e) => onPickerEnter(match.question, e)} onmouseleave={onPickerLeave}>
-                          <span class="swap-level" class:same={match.level === 'indicator'}>{match.level === 'indicator' ? match.shared.join(', ') : 'Same section'}</span>
-                          <span class="swap-body">{match.question.body}</span>
-                          <span class="swap-points">{questionPointValue(match.question)} pt{questionPointValue(match.question) === 1 ? '' : 's'}</span>
-                        </button>
-                      {:else}
-                        <p class="swap-empty">{q.indicators?.length || q.sectionId ? 'No other question has the same curricular outcome or section.' : 'Give this question a section or granular curricular outcomes in the Editor to find alternatives.'}</p>
-                      {/each}
+                      <button class="ghost tiny" onclick={() => addNarrative(q.id)} aria-label="Add narrative after question {label}">Add narrative</button>
+                      {#if getChoices(q)}
+                        <button class="ghost tiny" class:shuffled={!!config.choiceOverrides[q.id]}
+                          onclick={() => shuffleChoices(q)} title="Shuffle answer choice order">Shuffle choices</button>
+                      {/if}
+                      <button class="ghost tiny" class:active={swapFor === q.id} onclick={() => swapFor = swapFor === q.id ? null : q.id}
+                        aria-label="Swap question {label}" aria-expanded={swapFor === q.id}>Swap question</button>
+                      <button class="ghost tiny" aria-pressed={isBonusQuestion(q.id)} onclick={() => toggleBonusQuestion(q.id)}>Bonus</button>
+                      <button class="ghost tiny danger-text" aria-label="Remove question {label} from test" onclick={() => toggleQuestion(q.id)}>Remove</button>
                     </div>
-                  {/if}
-                </details>
+                    {#if swapFor === q.id}
+                      {@const matches = alternatives(q).slice(0, 12)}
+                      <div class="swap-list">
+                        {#if q.indicators?.length}
+                          <div class="swap-indicators">{#each q.indicators as id}<span title={indicatorCatalog.get(id) ? indicatorLabel(indicatorCatalog.get(id)!) : ''}>{id}</span>{/each}</div>
+                        {/if}
+                        {#each matches as match (match.question.id)}
+                          <button class="swap-option" onclick={() => swapQuestion(q, match.question)}
+                            onmouseenter={(e) => onPickerEnter(match.question, e)} onmouseleave={onPickerLeave}>
+                            <span class="swap-level" class:same={match.level === 'indicator'}>{match.level === 'indicator' ? match.shared.join(', ') : 'Same section'}</span>
+                            <span class="swap-body">{match.question.body}</span>
+                            <span class="swap-points">{questionPointValue(match.question)} pt{questionPointValue(match.question) === 1 ? '' : 's'}</span>
+                          </button>
+                        {:else}
+                          <p class="swap-empty">{q.indicators?.length || q.sectionId ? 'No other question has the same curricular outcome or section.' : 'Give this question a section or granular curricular outcomes in the Editor to find alternatives.'}</p>
+                        {/each}
+                      </div>
+                    {/if}
+                  </details>
+                </div>
               </article>
               {/if}
             {/each}
@@ -3141,8 +3273,8 @@ ${body}`;
     min-width: 0;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 0.65rem;
-    padding: 0.65rem 0.75rem;
+    gap: 0.45rem;
+    padding: 0.5rem 0.65rem;
     background: var(--bg);
     border: 1px solid var(--border-soft);
     border-radius: var(--radius);
@@ -3172,15 +3304,21 @@ ${body}`;
     line-height: 1;
   }
 
-  .sel-num {
+  .sel-num, .sel-number-input {
     min-width: 1.75rem;
-    padding: 0.25rem 0.3rem;
+    padding: 0.2rem 0.3rem;
     text-align: center;
     color: var(--text);
     background: var(--bg-3);
     border-radius: 5px;
+    font: inherit;
+    font-weight: 650;
     font-variant-numeric: tabular-nums;
   }
+
+  .sel-num { cursor: pointer; }
+  .sel-number-input { width: 3rem; background: var(--bg); }
+  .sel-number-error { grid-column: 1 / -1; margin: 0; color: var(--danger); font-size: 12px; }
 
   .sel-bonus { color: var(--text-2); font-size: 11px; white-space: nowrap; }
 
@@ -3192,6 +3330,7 @@ ${body}`;
   }
 
   .sel-item-top .sel-actions { margin-inline-start: auto; }
+  .sel-options-toggle[aria-expanded="true"] { background: var(--bg-2); }
 
   .sel-item .ghost.tiny {
     min-height: 28px;
@@ -3205,13 +3344,16 @@ ${body}`;
 
   .sel-layout {
     display: grid;
-    gap: 0.5rem;
-    padding: 0.55rem;
+    gap: 0.35rem;
+    padding: 0.45rem;
     border-radius: 6px;
     background: var(--bg-2);
   }
+  .sel-layout[hidden] { display: none; }
+  .sel-layout-controls { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 0.4rem; }
+  .sel-points-control { min-width: 0; }
 
-  .sel-space { display: grid; gap: 0.25rem; }
+  .sel-space { display: grid; gap: 0.2rem; }
 
   .sel-field-label, .sel-choice-columns {
     color: var(--text-2);
@@ -3219,7 +3361,9 @@ ${body}`;
     font-weight: 500;
   }
 
-  .sel-space-control { display: flex; gap: 0.35rem; align-items: stretch; }
+  .sel-space-control { display: flex; gap: 0.25rem; align-items: stretch; }
+
+  .sel-item .sel-space-control button { min-height: 27px; padding-inline: 0.35rem; }
 
   .space-value {
     display: flex;
@@ -3233,7 +3377,7 @@ ${body}`;
 
   .space-value:focus-within { border-color: var(--focus); }
   .space-value input {
-    width: 4rem;
+    width: 3rem;
     min-width: 0;
     padding: 0.2rem 0.35rem;
     border: 0;
@@ -3268,11 +3412,11 @@ ${body}`;
   .narrative-item { border-color: color-mix(in srgb, var(--primary) 25%, var(--border)); }
 
   @container selected-questions (min-width: 580px) {
-    .sel-item:not(.narrative-item) {
-      grid-template-columns: minmax(0, 1fr) minmax(12rem, 29%);
+    .sel-item:not(.narrative-item, .options-collapsed) {
+      grid-template-columns: minmax(0, 1fr) minmax(15rem, 29%);
       column-gap: 1rem;
     }
-    .sel-item-top, .sel-more { grid-column: 1 / -1; }
+    .sel-item-top { grid-column: 1 / -1; }
     .sel-layout { align-self: start; }
   }
 
@@ -3993,13 +4137,13 @@ ${body}`;
     background: var(--bg-2);
     font-size: 12px;
   }
-  .equation-notices .overflowing {
+  .equation-notices :is(.overflowing, .small-print) {
     border-color: color-mix(in srgb, var(--danger) 44%, var(--border));
     background: color-mix(in srgb, var(--danger) 7%, var(--bg));
   }
   .equation-notices summary { cursor: pointer; line-height: 1.45; }
   .equation-notices summary span { margin-inline-start: 0.3rem; color: var(--text-2); }
-  .equation-notices .overflowing summary span { color: var(--danger); font-weight: 650; }
+  .equation-notices :is(.overflowing, .small-print) summary span { color: var(--danger); font-weight: 650; }
   .equation-notices p { margin: 0.4rem 0 0; }
   .equation-actions { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.4rem; }
 

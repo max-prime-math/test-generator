@@ -515,10 +515,11 @@ export function displayMathRules(config: Pick<TestConfig, 'flushLeftMath'>): str
 `;
 }
 
-export const EQUATION_OVERFLOW_SELECTOR = '<tg-equation-overflow>';
-export const MIN_EQUATION_SCALE_PERCENT = 60;
+export const EQUATION_LAYOUT_SELECTOR = '<tg-equation-layout>';
+export const SMALL_EQUATION_SCALE_PERCENT = 60;
 export type EquationScope = 'question' | 'solution';
-export interface EquationOverflow { id: string; scope: EquationScope }
+export interface EquationLayoutTarget { id: string; scope: EquationScope }
+export interface EquationLayoutMeasurement extends EquationLayoutTarget { scale: number | null }
 
 interface DisplayMathLayout {
   flushLeft: boolean;
@@ -526,13 +527,13 @@ interface DisplayMathLayout {
 }
 
 /** Runs in the equation's container, including inside nested question grids. */
-const EQUATION_LAYOUT_DEFINITION = `#let tg-display-equation(it, indent: false, shrink: false, warning: none) = context layout(size => {
+const EQUATION_LAYOUT_DEFINITION = `#let tg-display-equation(it, indent: false, shrink: false, report: none) = context layout(size => {
   let inset = if indent { (${DISPLAY_MATH_INSET}).to-absolute() } else { 0pt }
   let available = size.width - inset
   let width = measure(box(it)).width
   let overflowing = width > available + 0.1pt
-  let fit = if shrink and overflowing and available >= ${MIN_EQUATION_SCALE_PERCENT / 100} * width { available / width } else { 1 }
-  if overflowing and fit == 1 { warning }
+  let fit = if shrink and overflowing and available > 0pt { available / width } else { 1 }
+  if overflowing and report != none { report(if fit < 1 { fit } else { none }) }
   pad(left: inset, if fit < 1 { scale(x: fit * 100%, y: fit * 100%, reflow: true, it) } else { it })
 })
 `;
@@ -548,10 +549,10 @@ function scopedDisplayMath(body: string, id: string, scope: EquationScope, mode:
     return (mode === 'reclaim-indent' ? align : displayMathRules({ flushLeftMath: math.flushLeft })) + body;
   }
   const indent = math.flushLeft && mode !== 'reclaim-indent';
-  const warning = math.checkOverflow
-    ? `, warning: [#metadata((id: ${typstStr(id)}, scope: "${scope}"))${EQUATION_OVERFLOW_SELECTOR}]`
+  const report = math.checkOverflow
+    ? `, report: fit => [#metadata((id: ${typstStr(id)}, scope: "${scope}", scale: fit))${EQUATION_LAYOUT_SELECTOR}]`
     : '';
-  return `${align}#show math.equation.where(block: true): it => tg-display-equation(it, indent: ${indent}, shrink: ${mode === 'shrink'}${warning})
+  return `${align}#show math.equation.where(block: true): it => tg-display-equation(it, indent: ${indent}, shrink: ${mode === 'shrink'}${report})
 ${body}`;
 }
 

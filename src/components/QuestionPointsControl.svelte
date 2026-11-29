@@ -72,7 +72,7 @@
     </div>
   </details>
 {:else}
-  <label>
+  <label class="question-points">
     Points
     {@render pointInput(total, `Points for question ${label}`)}
   </label>
@@ -82,17 +82,19 @@
 <style>
   label, summary { color: var(--text-2); font-size: 12px; font-weight: 500; margin: 0; }
   label { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+  .question-points { display: grid; gap: 0.2rem; }
   summary { cursor: pointer; padding-block: 0.3rem; }
   summary span { margin-inline-start: 0.35rem; font-variant-numeric: tabular-nums; }
   input {
-    width: 5rem;
+    width: 4rem;
     min-width: 0;
-    height: 29px;
+    height: 27px;
     padding: 0.2rem 0.35rem;
     font-family: inherit;
     background: var(--bg);
     font-variant-numeric: tabular-nums;
   }
+  .question-points input { width: 3.1rem; }
   .part-points { display: grid; gap: 0.35rem; margin-top: 0.35rem; }
   .part-points p, .points-error { margin: 0; font-size: 12px; }
   .points-error { color: var(--danger); }

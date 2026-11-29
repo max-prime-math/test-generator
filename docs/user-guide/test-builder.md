@@ -183,9 +183,11 @@ Use **Used on tests** to hide questions that already appear elsewhere. **Any oth
 
 ### Work with selected questions
 
-In **Selected**, use **Points** to change the score on the test copy. For a question scored by part, open **Part points** to edit the individual scores and see the total. The bank question and any administered assessment keep their own scores.
+In **Selected**, use **Points** to change the score on the test copy. For a question scored by part, open **Part points** to edit the individual scores and see the total. The bank question and any administered assessment keep their own scores. Use **Options** on the card to show or hide the formatting controls and **More actions**.
 
-Use the card's **Answer space** field to set a fixed amount, **Fill** to take up the remaining space, or **Break** to start the next item in a new column or page. Drag a card by its handle to reorder it. **More actions** includes **Move up**, **Move down**, **Add narrative**, **Swap question**, **Bonus**, and **Remove**. Multiple-choice cards also offer **Shuffle choices**.
+Use the card's **Answer space** field to set a fixed amount, **Fill** to take up the remaining space, or **Break** to start the next item in a new column or page. **More actions** includes **Move up**, **Move down**, **Add narrative**, **Swap question**, **Bonus**, and **Remove**. Multiple-choice cards also offer **Shuffle choices**.
+
+Click a question number, enter its new printed number, and press **Enter** to move it. This uses the test’s **First question number** and moves lettered groups together. Turn off **MCQs first** to move between question types. **Esc** cancels the number edit. You can also drag a card by its handle to reorder it.
 
 ![Expanded Selected workspace showing question cards with Points and Answer space alongside their stems and layout warnings.](../assets/screenshots/build-selected-expanded.png)
 
@@ -202,13 +204,13 @@ If a display equation overflows in a two-column layout, **Review layout** jumps 
 ![Selected question card with separate Too wide warnings for question and solution equations, followed by the inline Points and Answer space fields.](../assets/screenshots/build-equation-warning.png)
 
 - **Reclaim equation indent** removes the inset from a flush-left display equation.
-- **Shrink to fit** reduces the equation only as much as it needs, down to 60% of its original size. The warning stays if it still needs more width.
+- **Shrink to fit** reduces the equation to the available width and shows the size used on the card. Below 60% of its original size, the card flags it for a readability check. Try **Full width** or a line break if the print is too small.
 - **Full width** spans both columns for the affected question or solution.
 - **Add a line break in Editor** opens the test copy. Inside the equation, type a backslash (`\`) followed by a newline where the expression can continue. Choose **Save for this test** to apply the edit.
 
 Question and solution layout fixes are saved separately and carry through to PDF export. Reopen the applied fix on the card and choose **Reset** to clear it.
 
-Choose **Shrink all to fit** beside **Review layout** to apply **Shrink to fit** to every flagged question and solution in the test. Equations that still need more width at the 60% limit keep their warnings. One **Undo** reverses the bulk change.
+Choose **Shrink all to fit** beside **Review layout** to apply **Shrink to fit** to every overflowing question and solution in the test. **Review layout** also takes you to cards flagged for small print. One **Undo** reverses the bulk change.
 
 ## Preview and Export
 

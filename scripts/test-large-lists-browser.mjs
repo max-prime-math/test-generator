@@ -127,6 +127,12 @@ try {
     await page.click('[aria-label="Next selected page"]');
     await page.click('[aria-label="Next selected page"]');
     assert.equal(await selectedRows(), 50, 'the last page exposes all remaining questions');
+    await page.click('[aria-label="Move question 450 by number"]');
+    await page.waitForSelector('input[aria-label="Move question 450 to number"]', { visible: true });
+    await page.keyboard.type('1');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.selected-list .sel-item:first-child[data-selected-id="q-00449"]');
+    assert.match(await page.$eval('[aria-label="Selected item pages"]', el => el.textContent), /1–100 of 450/);
     await page.click('#picker-tab-browse');
     await page.evaluate(() => { window.__keyLatency = []; });
     await page.type('.picker-search', 'xyzzy', { delay: 15 });

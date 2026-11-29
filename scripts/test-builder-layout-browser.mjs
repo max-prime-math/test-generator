@@ -71,6 +71,44 @@ try {
   const browseScroll = await scroll('.picker-list');
   assert.ok(browseScroll > 0);
   await button('Selected (40)');
+  const firstCard = '[data-selected-id="q0"]';
+  const compactCard = await page.$eval(firstCard, card => {
+    const points = card.querySelector('.sel-points-control input');
+    const space = card.querySelector('.space-value');
+    return {
+      height: card.clientHeight,
+      rowDifference: Math.abs(points.getBoundingClientRect().top - space.getBoundingClientRect().top),
+      moreInside: Boolean(card.querySelector('.sel-layout .sel-more')),
+    };
+  });
+  assert.ok(compactCard.rowDifference < 2, 'Points and Answer space share a row in the sidebar');
+  assert.equal(compactCard.moreInside, true);
+  await button('Options for question 1');
+  assert.equal(await page.$eval(`${firstCard} .sel-layout`, layout => getComputedStyle(layout).display), 'none');
+  assert.ok(await page.$eval(firstCard, card => card.clientHeight) < compactCard.height);
+  await button('Options for question 1');
+  assert.equal(await page.$eval(`${firstCard} .sel-options-toggle`, toggle => toggle.getAttribute('aria-expanded')), 'true');
+
+  const typeDestination = async (label, value) => {
+    const selector = `input[aria-label="Move question ${label} to number"]`;
+    await page.waitForSelector(selector, { visible: true });
+    await page.$eval(selector, field => { field.focus(); field.select(); });
+    await page.keyboard.type(value);
+    await page.keyboard.press('Enter');
+  };
+  await button('Move question 1 by number');
+  await typeDestination('1', '41');
+  assert.match(await page.$eval('.sel-number-error', error => error.textContent), /from 1 to 40/);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.$('#picker-selected .sel-number-input'), null);
+  await button('Move question 1 by number');
+  await typeDestination('1', '5');
+  await page.waitForSelector(`${firstCard} [aria-label="Move question 5 by number"]`);
+  assert.equal(await page.$eval('.selected-list .sel-item:first-child', card => card.dataset.selectedId), 'q1');
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Move question 5 by number');
+  await button('Undo');
+  await page.waitForSelector(`${firstCard} [aria-label="Move question 1 by number"]`);
+
   await setScroll('.selected-list', 200);
   const selectedScroll = await scroll('.selected-list');
   assert.ok(selectedScroll > 0);
@@ -155,6 +193,28 @@ try {
   assert.equal(await page.$('.picker-panel'), null);
   await page.setViewport({ width: 1440, height: 950 });
   assert.equal(await page.$('.settings-panel'), null, 'return preserves hidden settings');
+  await button('Show questions');
+  await page.evaluate(async () => {
+    const { testEditor } = await import('/src/lib/test-editor.svelte.ts');
+    const question = (id, fields = {}) => ({ id, body: 'Factor the expression.', points: 1, tags: [], createdAt: 1, ...fields });
+    const taskGroup = { id: 'move-together', instructions: 'Factor both expressions.', columns: 2 };
+    const questions = [
+      question('group-a', { taskGroup }), question('group-b', { taskGroup }),
+      question('written'), question('choice', { choices: { A: '$1$', B: '$2$' }, answer: 'A' }),
+    ];
+    Object.assign(testEditor.config, {
+      selectedIds: [], ownQuestions: [], startNumber: 7, mcqFirst: true,
+      customNarratives: [{ id: 'anchored', body: 'Check your factors.', afterQuestionId: 'group-b' }],
+    });
+    testEditor.addQuestions(questions.map(q => q.id), questions);
+  });
+  await button('Move question 8a by number');
+  await typeDestination('8a', '7');
+  assert.match(await page.$eval('.sel-number-error', error => error.textContent), /MCQs first/);
+  await typeDestination('8a', '9');
+  await page.waitForSelector('[data-selected-id="group-a"] [aria-label="Move question 9a by number"]');
+  assert.deepEqual(await page.$$eval('.selected-list [data-selected-id]', cards => cards.map(card => card.dataset.selectedId)),
+    ['choice', 'written', 'group-a', 'group-b', 'anchored'], 'lettered questions move as a group and keep the anchored narrative');
   console.log('Build layout interactions passed.');
 } finally {
   await browser?.close();
