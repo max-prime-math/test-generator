@@ -83,11 +83,12 @@ try {
   });
   assert.ok(compactCard.rowDifference < 2, 'Points and Answer space share a row in the sidebar');
   assert.equal(compactCard.moreInside, true);
-  await button('Options for question 1');
+  await page.click('::-p-aria(Show options)');
   assert.equal(await page.$eval(`${firstCard} .sel-layout`, layout => getComputedStyle(layout).display), 'none');
+  assert.ok(await page.$$eval('.selected-list .sel-layout', layouts => layouts.every(layout => layout.hidden)));
   assert.ok(await page.$eval(firstCard, card => card.clientHeight) < compactCard.height);
-  await button('Options for question 1');
-  assert.equal(await page.$eval(`${firstCard} .sel-options-toggle`, toggle => toggle.getAttribute('aria-expanded')), 'true');
+  await page.click('::-p-aria(Show options)');
+  assert.ok(await page.$$eval('.selected-list .sel-layout', layouts => layouts.every(layout => !layout.hidden)));
 
   const typeDestination = async (label, value) => {
     const selector = `input[aria-label="Move question ${label} to number"]`;
@@ -108,6 +109,16 @@ try {
   assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Move question 5 by number');
   await button('Undo');
   await page.waitForSelector(`${firstCard} [aria-label="Move question 1 by number"]`);
+
+  const previewRegion = (scope, id) => `[data-preview-scope="${scope}"][data-preview-id="${id}"]`;
+  await page.waitForSelector(previewRegion('question', 'q30'));
+  await page.click('[data-selected-id="q30"] .sel-body', { clickCount: 2 });
+  await page.waitForSelector(`${previewRegion('question', 'q30')}[data-preview-located]`);
+  await page.waitForFunction(() => document.querySelector('.svg-scroll').scrollTop > 500);
+  await button('Browse');
+  await page.click(`${previewRegion('question', 'q30')} > rect`, { clickCount: 2 });
+  await page.waitForFunction(() => document.activeElement.closest('[data-selected-id]')?.dataset.selectedId === 'q30');
+  assert.equal(await activeTab(), 'picker-tab-selected');
 
   await setScroll('.selected-list', 200);
   const selectedScroll = await scroll('.selected-list');
@@ -200,10 +211,11 @@ try {
     const taskGroup = { id: 'move-together', instructions: 'Factor both expressions.', columns: 2 };
     const questions = [
       question('group-a', { taskGroup }), question('group-b', { taskGroup }),
-      question('written'), question('choice', { choices: { A: '$1$', B: '$2$' }, answer: 'A' }),
+      question('written', { solution: 'Check the factors by expanding the product.' }),
+      question('choice', { choices: { A: '$1$', B: '$2$' }, answer: 'A' }),
     ];
     Object.assign(testEditor.config, {
-      selectedIds: [], ownQuestions: [], startNumber: 7, mcqFirst: true,
+      selectedIds: [], ownQuestions: [], startNumber: 7, mcqFirst: true, pageColumns: 2, answerKeyColumns: 2, showAnswerKey: true,
       customNarratives: [{ id: 'anchored', body: 'Check your factors.', afterQuestionId: 'group-b' }],
     });
     testEditor.addQuestions(questions.map(q => q.id), questions);
@@ -215,6 +227,13 @@ try {
   await page.waitForSelector('[data-selected-id="group-a"] [aria-label="Move question 9a by number"]');
   assert.deepEqual(await page.$$eval('.selected-list [data-selected-id]', cards => cards.map(card => card.dataset.selectedId)),
     ['choice', 'written', 'group-a', 'group-b', 'anchored'], 'lettered questions move as a group and keep the anchored narrative');
+  await page.waitForSelector(previewRegion('solution', 'written'));
+  await page.click(`${previewRegion('solution', 'written')} > rect`, { clickCount: 2 });
+  await page.waitForFunction(() => document.activeElement.closest('[data-selected-id]')?.dataset.selectedId === 'written');
+  await page.$eval(`${previewRegion('solution', 'choice')}[role="button"]`, region => region.focus());
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.activeElement.closest('[data-selected-id]')?.dataset.selectedId === 'choice');
+  assert.equal(await page.$('.svg-page a[xlink\\:href^="https://testgen.invalid/"]'), null, 'preview navigation adds no external links');
   console.log('Build layout interactions passed.');
 } finally {
   await browser?.close();

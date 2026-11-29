@@ -477,7 +477,8 @@
   let selectedPageStart = $derived(Math.min(selectedPage, selectedPageCount - 1) * PICKER_PAGE_SIZE);
   let selectedPageItems = $derived(selectedItems.slice(selectedPageStart, selectedPageStart + PICKER_PAGE_SIZE));
   let selectedList = $state<HTMLDivElement>();
-  let collapsedOptions = $state(new Set<string>());
+  let showSelectedOptions = $state(true);
+  let buildPreview = $state<ReturnType<typeof Preview>>();
   let numberMove = $state<{ id: string; value: string; error: string } | null>(null);
   let numberMoveConfig: typeof config | undefined;
   $effect(() => {
@@ -496,18 +497,35 @@
     if (index >= 0) showSelectedPage(Math.floor(index / PICKER_PAGE_SIZE));
   }
 
-  function toggleSelectedOptions(id: string) {
-    const next = new Set(collapsedOptions);
-    if (!next.delete(id)) next.add(id);
-    collapsedOptions = next;
-  }
-
   function numberedItems(questions = selectedQuestions) {
     return groupTestItems(questions, testNarratives, config.startNumber ?? 1, narrativeBreaks(config));
   }
 
   function selectedCard(id: string) {
     return selectedList?.querySelector<HTMLElement>(`[data-selected-id="${CSS.escape(id)}"]`) ?? null;
+  }
+
+  async function locatePreviewQuestion(id: string) {
+    pickerExpanded = false;
+    hoveredQ = null;
+    await tick();
+    buildPreview?.locateQuestion(id);
+  }
+
+  function onSelectedDoubleClick(event: MouseEvent, id: string) {
+    if (!(event.target instanceof Element)
+      || event.target.closest('button, input, select, textarea, label, summary, a, .sel-layout, .equation-notices')) return;
+    void locatePreviewQuestion(id);
+  }
+
+  async function locateSelectedQuestion(id: string) {
+    if (!selectedQuestionIndexes.has(id)) return;
+    if (window.matchMedia('(max-width: 760px)').matches) pickerExpanded = true;
+    else pickerVisible = true;
+    selectPickerTab('selected');
+    showSelectedItem(id);
+    const card = await revealLocatedQuestion(() => selectedCard(id));
+    card?.querySelector<HTMLButtonElement>('[data-move-by-number]')?.focus({ preventScroll: true });
   }
 
   async function startNumberMove(id: string) {
@@ -584,8 +602,10 @@
   let pointsTotalPreviewText = $derived(pointsTotalPreview(config, selectedTotal));
   let selectedBonusTotal = $derived(selectedQuestions.filter((q) => isBonusQuestion(q.id)).reduce((sum, q) => sum + questionPointValue(q), 0));
   let typstSource      = $derived(generateTypst(config, selectedQuestions, testNarratives));
-  let equationPreviewSource = $derived(config.pageColumns === 2 || (config.showAnswerKey && config.answerKeyColumns === 2)
-    ? generateTypst(config, selectedQuestions, testNarratives, { checkEquationOverflow: true }) : undefined);
+  let previewDocumentSource = $derived(generateTypst(config, selectedQuestions, testNarratives, {
+    checkEquationOverflow: config.pageColumns === 2 || (config.showAnswerKey && config.answerKeyColumns === 2),
+    linkQuestions: true,
+  }));
   let equationLabels = $derived(questionLabels(selectedQuestions, config, testNarratives));
   let testOnlySource   = $derived(generateTypst({ ...config, showAnswerKey: false }, selectedQuestions, testNarratives));
   let answerKeySource  = $derived(generateAnswerKeyPage(config, selectedQuestions, testNarratives));
@@ -930,7 +950,7 @@
     ? config.flushLeftMath !== false : config.customPreamble.includes(displayMathRules({})));
 
   let previewLayout = $state.raw<{ source: string; values: unknown[] | null }>();
-  let checkedEquationValues = $derived(previewLayout?.source === (equationPreviewSource ?? typstSource) ? previewLayout.values : null);
+  let checkedEquationValues = $derived(previewLayout?.source === previewDocumentSource ? previewLayout.values : null);
   let equationsReady = $derived(checkedEquationValues !== null);
   let equationMeasurements = $derived.by(() => {
     const measurements = new Map<string, Map<EquationScope, number | null>>();
@@ -2121,11 +2141,13 @@ ${body}`;
       <p role={contentError ? 'alert' : 'status'}>{contentError || 'Loading saved question copies…'}</p>
     {:else}
     <Preview
+      bind:this={buildPreview}
       {active}
       source={typstSource}
-      previewSource={equationPreviewSource}
-      previewSelector={equationPreviewSource?.includes(EQUATION_LAYOUT_SELECTOR) ? EQUATION_LAYOUT_SELECTOR : undefined}
+      previewSource={previewDocumentSource}
+      previewSelector={previewDocumentSource.includes(EQUATION_LAYOUT_SELECTOR) ? EQUATION_LAYOUT_SELECTOR : undefined}
       onPreviewValues={(source, values) => previewLayout = { source, values }}
+      onFindQuestion={locateSelectedQuestion}
       {testOnlySource}
       {answerKeySource}
       {combinedSource}
@@ -2248,6 +2270,12 @@ ${body}`;
       <div id="picker-selected" role="tabpanel" aria-labelledby="picker-tab-selected"
         class="picker-section selected-section" hidden={pickerTab !== 'selected'} tabindex="0">
         {#if selectedItems.length > 0}
+          <div class="selected-tools">
+            <label class="checkbox-row">
+              <input type="checkbox" bind:checked={showSelectedOptions} />
+              Show options
+            </label>
+          </div>
           <div class="selected-list" bind:this={selectedList}>
             {#each selectedPageItems as content, pageIndex (content.id)}
               {@const contentIndex = selectedPageStart + pageIndex}
@@ -2288,7 +2316,7 @@ ${body}`;
                 aria-label="Question {label}"
                 data-selected-id={q.id}
                 data-display-question-id={q.id}
-                class:options-collapsed={collapsedOptions.has(q.id)}
+                class:options-collapsed={!showSelectedOptions}
                 class:drag-over={dragOverId === q.id}
                 class:dragging={dragFromId === q.id}
                 draggable={true}
@@ -2307,6 +2335,7 @@ ${body}`;
                 ondragleave={() => (dragOverId = null)}
                 ondrop={(e) => { e.preventDefault(); handleDrop(q.id); }}
                 ondragend={() => { dragFromId = null; dragOverId = null; }}
+                ondblclick={(event) => onSelectedDoubleClick(event, q.id)}
                 onmouseenter={(e) => { if (!pickerExpanded) onPickerEnter(q, e); }}
                 onmouseleave={onPickerLeave}
               >
@@ -2325,9 +2354,6 @@ ${body}`;
                   {/if}
                   {#if isBonusQuestion(q.id)}<span class="sel-bonus">Bonus</span>{/if}
                   <div class="sel-actions">
-                    <button class="ghost tiny sel-options-toggle" aria-label="Options for question {label}"
-                      aria-controls="selected-options-{q.id}" aria-expanded={!collapsedOptions.has(q.id)}
-                      onclick={() => toggleSelectedOptions(q.id)}>Options</button>
                     <button class="ghost tiny" data-edit-selected aria-label="Edit question {label}"
                       onclick={() => testQuestionEditor.start(q, label)}>Edit</button>
                     <DisplayModeButton compact onopen={() => openBuildDisplay(q, selectedQuestions, 'selected')} label="Open question {label} in the display window" />
@@ -2337,10 +2363,10 @@ ${body}`;
                   <p class="sel-number-error" id="move-number-error-{q.id}" role="alert">{numberMove.error}</p>
                 {/if}
                 <div class="sel-content">
-                  <div class="sel-body"><QuestionSnippet body={q.parts ? q.parts.stem || q.body || q.parts.items[0]?.body : q.body} /></div>
+                  <div class="sel-body" title="Double-click to show in the preview"><QuestionSnippet body={q.parts ? q.parts.stem || q.body || q.parts.items[0]?.body : q.body} /></div>
                   {@render equationLayoutNotices(q.id)}
                 </div>
-                <div class="sel-layout" id="selected-options-{q.id}" hidden={collapsedOptions.has(q.id)}>
+                <div class="sel-layout" hidden={!showSelectedOptions}>
                   <div class="sel-layout-controls">
                     <div class="sel-points-control">
                       <QuestionPointsControl question={q} {label} disabled={testEditor.transitioning}
@@ -2383,6 +2409,7 @@ ${body}`;
                   <details class="sel-more">
                     <summary aria-label="More actions for question {label}">More actions</summary>
                     <div class="sel-secondary-actions">
+                      <button class="ghost tiny" onclick={() => locatePreviewQuestion(q.id)}>Show in preview</button>
                       {#if selectedItems.length > 1}
                         <button class="ghost tiny" data-move aria-label="Move question {label} up" disabled={!canMoveSelectedItem(contentIndex, -1)}
                           onclick={() => moveSelectedItem(q.id, -1)}>↑ Move up</button>
@@ -3238,6 +3265,7 @@ ${body}`;
   }
 
   /* ── Selected Questions Section ────────────────────────────────── */
+  .selected-tools { padding: 0.2rem 0.75rem; border-bottom: 1px solid var(--border-soft); }
   .selected-list {
     position: relative;
     flex: 1;
@@ -3330,7 +3358,6 @@ ${body}`;
   }
 
   .sel-item-top .sel-actions { margin-inline-start: auto; }
-  .sel-options-toggle[aria-expanded="true"] { background: var(--bg-2); }
 
   .sel-item .ghost.tiny {
     min-height: 28px;

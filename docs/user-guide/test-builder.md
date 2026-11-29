@@ -183,7 +183,7 @@ Use **Used on tests** to hide questions that already appear elsewhere. **Any oth
 
 ### Work with selected questions
 
-In **Selected**, use **Points** to change the score on the test copy. For a question scored by part, open **Part points** to edit the individual scores and see the total. The bank question and any administered assessment keep their own scores. Use **Options** on the card to show or hide the formatting controls and **More actions**.
+Use **Show options** above **Selected** to show or hide formatting controls and **More actions** on all cards. Use **Points** to change the score on the test copy. For a question scored by part, open **Part points** to edit the individual scores and see the total. The bank question and any administered assessment keep their own scores.
 
 Use the card's **Answer space** field to set a fixed amount, **Fill** to take up the remaining space, or **Break** to start the next item in a new column or page. **More actions** includes **Move up**, **Move down**, **Add narrative**, **Swap question**, **Bonus**, and **Remove**. Multiple-choice cards also offer **Shuffle choices**.
 
@@ -215,6 +215,8 @@ Choose **Shrink all to fit** beside **Review layout** to apply **Shrink to fit**
 ## Preview and Export
 
 The preview pane compiles the current test with the Typst WebAssembly compiler and displays it inline. The first compile on a fresh page load downloads the Typst engine, which the browser caches.
+
+Double-click a card in **Selected** to scroll to its question in the preview. Double-click a question or an answer in the preview to find its card in **Selected**, including cards on another page of the list. You can also choose **More actions → Show in preview** from a card, or focus a question or answer in the preview and press **Enter**.
 
 The preview toolbar has zoom (**−**, **+**, reset to 100%, and **Fit** to width) and a print-preview toggle that shows the test black on white regardless of the app theme.
 

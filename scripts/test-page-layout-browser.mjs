@@ -546,6 +546,16 @@ try {
   assert.equal(await page.$('.equation-notices .overflowing'), null);
   await page.click('button[aria-label="Undo"]');
   assert.deepEqual(await bulkLayouts(), beforeBulk, 'one Undo restores both override maps');
+  const distantRegion = '.svg-scroll:not(.stale) [data-preview-id="bulk-next-page"][data-preview-scope="question"] > rect';
+  await page.waitForSelector(distantRegion, { timeout: 60_000 });
+  const point = await page.$eval(distantRegion, region => {
+    region.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const { x, y, width, height } = region.getBoundingClientRect();
+    return { x: x + width / 2, y: y + height / 2 };
+  });
+  await page.mouse.click(point.x, point.y, { clickCount: 2 });
+  await page.waitForFunction(() => document.activeElement.closest('[data-selected-id]')?.dataset.selectedId === 'bulk-next-page');
+  assert.match(await page.$eval('[aria-label="Selected item pages"]', el => el.textContent), /101–101 of 101/);
   console.log('Page layout passed: column flow, question grouping, card-local points and equation fixes, PDF, and persistence.');
 } finally {
   await browser?.close();

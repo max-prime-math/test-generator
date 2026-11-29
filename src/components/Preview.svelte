@@ -11,6 +11,7 @@
   import { perf } from '../lib/perf-diagnostics';
   import { zipSync } from 'fflate';
   import { getThemeColors } from '../lib/theme-colors';
+  import { previewQuestionRegions } from '../lib/typst/preview-links';
   import {
     classSetPrintPlan,
     versionLabel,
@@ -68,6 +69,7 @@
     previewSource?: string;
     previewSelector?: string;
     onPreviewValues?: (source: string, values: unknown[] | null) => void;
+    onFindQuestion?: (id: string) => void;
     active?: boolean;
     testOnlySource?: string;
     answerKeySource?: string | null;
@@ -94,6 +96,7 @@
     previewSource,
     previewSelector,
     onPreviewValues,
+    onFindQuestion,
     active = true,
     testOnlySource,
     answerKeySource = null,
@@ -116,6 +119,8 @@
   // Kept separate from compile-in-progress so the $effect never reads state
   // variables as dependencies (avoids infinite re-run loops).
   let svgResult  = $state<string | null>(null);
+  let renderedSource = $state<string | null>(null);
+  let locateRequest = $state<{ id: string; source: string } | null>(null);
   let previewPaused = $state(false);
   let errorMsg   = $state<string | null>(null);
   let compilerUnavailable = $state(false);
@@ -245,7 +250,7 @@
     let barRects = '';
     for (let i = 1; i < numPages; i++) {
       const y = i * pageH + (i - 1) * gapUnit + barY0;
-      barRects += `<rect x="0" y="${y.toFixed(2)}" width="${vbW}" height="${barH.toFixed(2)}" fill="${barFill}" opacity="${barAlpha}"/>`;
+      barRects += `<rect x="0" y="${y.toFixed(2)}" width="${vbW}" height="${barH.toFixed(2)}" fill="${barFill}" opacity="${barAlpha}" pointer-events="none"/>`;
     }
 
     return svg
@@ -274,6 +279,64 @@
   });
 
   let effectiveZoom = $derived(fitMode ? fitZoom : manualZoom);
+
+  export function locateQuestion(id: string) {
+    showSource = false;
+    previewPaused = false;
+    locateRequest = { id, source: previewSource ?? source };
+  }
+
+  $effect(() => {
+    const request = locateRequest;
+    if (!request || !active) return;
+    if (request.source !== (previewSource ?? source) || (!compiling && errorMsg)) {
+      locateRequest = null;
+      return;
+    }
+    if (compiling || renderedSource !== request.source || !scrollEl) return;
+    const encodedId = CSS.escape(encodeURIComponent(request.id));
+    const region = scrollEl.querySelector<SVGElement>(`[data-preview-id="${encodedId}"][data-preview-scope="question"]`);
+    locateRequest = null;
+    if (!region) return;
+    const viewport = scrollEl.getBoundingClientRect();
+    const target = region.getBoundingClientRect();
+    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+    const horizontalOffset = target.left < viewport.left || target.right > viewport.right
+      ? target.left - viewport.left - 24 : 0;
+    scrollEl.scrollTo({
+      top: scrollEl.scrollTop + target.top - viewport.top - 32,
+      left: scrollEl.scrollLeft + horizontalOffset,
+      behavior,
+    });
+    region.focus({ preventScroll: true });
+    region.setAttribute('data-preview-located', '');
+    window.setTimeout(() => region.removeAttribute('data-preview-located'), 1600);
+  });
+
+  function findQuestion(event: MouseEvent | KeyboardEvent) {
+    if (!onFindQuestion || compiling || errorMsg || renderedSource !== (previewSource ?? source)) return;
+    if (event.type === 'keydown' && !['Enter', ' '].includes((event as KeyboardEvent).key)) return;
+    if (event.type === 'click' && (event as MouseEvent).detail !== 0) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target || target.closest('a')) return;
+    let region = target.closest('[data-preview-id]');
+    if (!region && event.type === 'dblclick') {
+      const { clientX, clientY } = event as MouseEvent;
+      const containsPoint = (element: Element) => {
+        const rect = element.getBoundingClientRect();
+        return clientX >= rect.left && clientX < rect.right && clientY >= rect.top && clientY < rect.bottom;
+      };
+      const page = target.closest('.typst-page') ?? Array.from(scrollEl?.querySelectorAll('.typst-page') ?? []).find(containsPoint);
+      // Use the renderer's regions for hit testing while letting ordinary
+      // pointer events reach the SVG text and any authored hyperlinks.
+      region = Array.from(page?.querySelectorAll('[data-preview-id]') ?? []).find(containsPoint) ?? null;
+    }
+    if (!region) return;
+    const id = region.getAttribute('data-preview-id');
+    if (!id) return;
+    event.preventDefault();
+    onFindQuestion(decodeURIComponent(id));
+  }
 
   function zoomIn() {
     fitMode    = false;
@@ -327,7 +390,9 @@
       if (result.svg) {
         const bgColor = pp ? '#ffffff' : colors.bg;
         const darkMode = pp ? false : dark;
-        svgResult = injectPageBreaks(result.svg, src, bgColor, darkMode);
+        const svg = onFindQuestion ? previewQuestionRegions(result.svg) : result.svg;
+        svgResult = injectPageBreaks(svg, src, bgColor, darkMode);
+        renderedSource = documentSource;
         reportValues?.(documentSource, result.values ?? []);
         errorMsg = null;
         requestAnimationFrame(() => { if (!cancelled) done(); });
@@ -869,7 +934,8 @@
         </details>
       {/if}
       <div class="svg-scroll" class:stale={compiling || !!errorMsg} aria-busy={compiling} bind:this={scrollEl}>
-        <div class="svg-page" style="zoom: {effectiveZoom}">
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div class="svg-page" style="zoom: {effectiveZoom}" ondblclick={findQuestion} onkeydown={findQuestion} onclick={findQuestion}>
           {@html svgResult}
         </div>
       </div>
@@ -1191,6 +1257,15 @@
 
   .svg-page :global(svg) {
     display: block;
+  }
+
+  .svg-page :global([data-preview-id]) { pointer-events: none; }
+  .svg-page :global([data-preview-id] > rect) { fill: transparent; pointer-events: none; }
+  .svg-page :global([data-preview-id]:focus-visible > rect),
+  .svg-page :global([data-preview-located] > rect) {
+    fill: color-mix(in srgb, var(--primary) 17%, transparent);
+    stroke: var(--primary);
+    stroke-width: 0.8px;
   }
 
   .status {

@@ -5,6 +5,7 @@ import { resolveQuestionNarrative } from '../narrative-utils.ts';
 import { autoImports } from './auto-imports.ts';
 import { narrativeBreaks, testContentItems } from '../test-narratives.ts';
 import { repairFrozenImageReferences } from '../frozen-image-references.ts';
+import { previewQuestionHref } from './preview-links.ts';
 
 /** Escape plain-text config values for use in Typst markup mode. */
 function esc(s: string): string {
@@ -246,6 +247,10 @@ function typstStr(s: string): string {
   return `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 }
 
+function previewQuestionLink(content: string, id: string, scope: EquationScope, label: string, enabled: boolean): string {
+  return enabled ? `#link(${typstStr(previewQuestionHref(id, scope, label))})[${content}]` : content;
+}
+
 /**
  * Each MCQ records its page and height, so the key can give one row per page and
  * the answer strip can sit each answer level with its question.
@@ -260,7 +265,7 @@ function mcqMark(label: string, q: Question, config: TestConfig): string {
 }
 
 /** One row per test page when positions are known, otherwise rows of eight. */
-const MCQ_KEY_DEFS = `#let tg-mcq-key(items, max-columns: none) = {
+const MCQ_KEY_DEFS = `#let tg-mcq-key(items, max-columns: none, links: (:)) = {
   let paged = items.len() > 0 and items.all(i => "page" in i)
   let rows = if paged { items.map(i => i.page).dedup().map(p => items.filter(i => i.page == p)) } else { items.chunks(8) }
   if max-columns != none { rows = rows.fold((), (all, row) => all + row.chunks(max-columns)) }
@@ -268,7 +273,11 @@ const MCQ_KEY_DEFS = `#let tg-mcq-key(items, max-columns: none) = {
   let col = if cols > 9 { 1fr } else { auto }
   let cells = rows.map(r => {
     let lead = if paged { (text(size: 0.8em, fill: gray)[p.#r.at(0).page],) } else { () }
-    lead + r.map(i => [*#i.num.* #i.ans]) + ([],) * (cols - r.len())
+    lead + r.map(i => {
+      let answer = [*#i.num.* #i.ans]
+      let url = links.at(i.num, default: none)
+      if url == none { answer } else { link(url, answer) }
+    }) + ([],) * (cols - r.len())
   }).flatten()
   grid(columns: (if paged { (auto,) } else { () }) + (col,) * cols, column-gutter: if max-columns == none { 1.5em } else { 0.75em }, row-gutter: 0.4em, ..cells)
 }
@@ -676,7 +685,7 @@ function answerKeyItems(questions: Question[], config: TestConfig, narrativeList
   }));
 }
 
-function buildAnswerKeyBody(questions: Question[], config: TestConfig, narrativeList: Narrative[] = [], positions: string | null = null, math?: DisplayMathLayout): string {
+function buildAnswerKeyBody(questions: Question[], config: TestConfig, narrativeList: Narrative[] = [], positions: string | null = null, math?: DisplayMathLayout, linkQuestions = false): string {
   const items = answerKeyItems(questions, config, narrativeList);
 
   const mcItems = items.filter(item => item.mc && item.answer);
@@ -685,11 +694,14 @@ function buildAnswerKeyBody(questions: Question[], config: TestConfig, narrative
   // Compact MCQ grid — only question number + correct letter, one row per test page
   if (mcItems.length) {
     const items = positions ?? `(${mcItems.map(item => `(num: ${typstStr(item.num)}, ans: ${typstStr(item.answer.toUpperCase())})`).join(', ')},)`;
-    appendColumnPart(runs, `*Multiple Choice Key*\n#v(0.3em)\n#context tg-mcq-key(${items}${config.answerKeyColumns === 2 ? ", max-columns: 3" : ""})`);
+    const links = linkQuestions
+      ? `, links: (${mcItems.map(({ id, num }) => `${typstStr(num)}: ${typstStr(previewQuestionHref(id, 'solution', num))}`).join(', ')},)`
+      : '';
+    appendColumnPart(runs, `*Multiple Choice Key*\n#v(0.3em)\n#context tg-mcq-key(${items}${config.answerKeyColumns === 2 ? ", max-columns: 3" : ""}${links})`);
   }
 
   // Verbose solutions — FRQs always; MCQs only if mcqFullSolutions is on
-  appendSolutions(runs, items, config, math);
+  appendSolutions(runs, items, config, math, linkQuestions);
   if (!runs.length) return '';
   const strip = config.answerStrip && mcItems.length && positions
     ? `\n\n#pagebreak()\n#context tg-answer-strip(${positions}, ${config.marginIn}in, ${config.marginIn}in)`
@@ -697,7 +709,7 @@ function buildAnswerKeyBody(questions: Question[], config: TestConfig, narrative
   return `${MCQ_KEY_DEFS}${solutionLayoutDefinition(config)}\n\n${renderColumnRuns(runs, config.answerKeyColumns === 2, '1.5em')}${strip}`;
 }
 
-function appendSolutions(runs: ColumnRun[], items: ReturnType<typeof answerKeyItems>, config: TestConfig, math?: DisplayMathLayout) {
+function appendSolutions(runs: ColumnRun[], items: ReturnType<typeof answerKeyItems>, config: TestConfig, math?: DisplayMathLayout, linkQuestions = false) {
   const solutions = items.filter(item => item.explanation && (!item.mc || config.mcqFullSolutions));
   for (const [index, item] of solutions.entries()) {
     const mode = config.solutionEquationLayoutOverrides?.[item.id];
@@ -706,7 +718,7 @@ function appendSolutions(runs: ColumnRun[], items: ReturnType<typeof answerKeyIt
     // Contain each solution's show rules even when keep-together is off.
     const solution = config.keepSolutionsTogether ? `#tg-solution[${content}]` : math ? `#[${content}]` : content;
     const heading = index === 0 ? `${runs.length ? '#v(0.6em)\n\n' : ''}*Solutions*\n#v(0.3em)\n` : '';
-    appendColumnPart(runs, heading + solution, fullWidth);
+    appendColumnPart(runs, heading + previewQuestionLink(solution, item.id, 'solution', item.num, linkQuestions), fullWidth);
   }
 }
 
@@ -827,8 +839,8 @@ ${body}${strips}`;
 /** A physical blank page inherits the paper size and orientation from the test. */
 export const DUPLEX_BLANK_PAGE = '#pagebreak()\n#page(margin: 0pt, header: none, footer: none, background: none, foreground: none, numbering: none, fill: none)[]';
 
-function generateAnswerKey(config: TestConfig, questions: Question[], narrativeList: Narrative[], padForDuplex: boolean, math?: DisplayMathLayout, restoreRules = ''): string {
-  const body = buildAnswerKeyBody(questions, config, narrativeList, MCQ_POSITIONS_QUERY, math);
+function generateAnswerKey(config: TestConfig, questions: Question[], narrativeList: Narrative[], padForDuplex: boolean, math?: DisplayMathLayout, restoreRules = '', linkQuestions = false): string {
+  const body = buildAnswerKeyBody(questions, config, narrativeList, MCQ_POSITIONS_QUERY, math, linkQuestions);
   if (!body) return '';
 
   return `${padForDuplex ? DUPLEX_BLANK_PAGE : '#pagebreak()'}
@@ -851,17 +863,20 @@ function renderTaskGroup(
   pointsText: (label: string) => string,
   boxes = false,
   math?: DisplayMathLayout,
+  linkQuestions = false,
 ): string {
   const total = item.questions.reduce((sum, q) => sum + questionPointValue(q), 0);
   const rows: Array<{ columns: number; cells: string[] }> = [];
   item.questions.forEach((q, i) => {
     const body = renderBody(taskItemQuestion(q), config, { narratives: narrativeList, includeNarrative: false });
     const bonus = isBonusQuestion(q, config) ? '_(Bonus)_ ' : '';
-    const mark = mcqMark(`${item.number}${taskLetter(i)}`, q, config);
+    const label = `${item.number}${taskLetter(i)}`;
+    const mark = mcqMark(label, q, config);
     const box = boxes && isMCQ(q, config) ? '[#tg-box], ' : '';
     const mode = config.equationLayoutOverrides?.[q.id];
     const content = scopedDisplayMath(bonus + body, q.id, 'question', mode, math);
-    const cell = `  [#grid(columns: (${box ? 'auto, ' : ''}auto, 1fr), column-gutter: 0.4em, align: top, ${box}[${mark}${taskLetter(i)})], [${content}])${fixedAnswerSpace(config, q.id)}]`;
+    const cellBody = `#grid(columns: (${box ? 'auto, ' : ''}auto, 1fr), column-gutter: 0.4em, align: top, ${box}[${mark}${taskLetter(i)})], [${content}])${fixedAnswerSpace(config, q.id)}`;
+    const cell = `  [${previewQuestionLink(cellBody, q.id, 'question', label, linkQuestions)}]`;
     const columns = config.pageColumns === 2 && mode === 'full-width' ? 1 : taskColumns(q, config);
     const last = rows.at(-1);
     // Questions flow on in one grid; a change in columns starts the next.
@@ -877,13 +892,14 @@ ${cells.join(',\n')},
   )]`).join('\n  #v(0.7em)\n');
   const lead = item.questions[0];
   const leadContent = pointsText(`${formatPoints(total)} ${total === 1 ? 'pt' : 'pts'}`) + processBody(item.lead ?? '');
-  return `${questionBlock(config)}[
-  #grid(
+  const heading = `#grid(
     columns: (${boxes ? 'auto, ' : ''}auto, 1fr),
     column-gutter: 0.5em,
     align: top,
     ${boxes ? '[#tg-box-space], ' : ''}[*${item.number}.*], [${scopedDisplayMath(leadContent, lead.id, 'question', config.equationLayoutOverrides?.[lead.id], math)}],
-  )
+  )`;
+  return `${questionBlock(config)}[
+  ${previewQuestionLink(heading, lead.id, 'question', `${item.number}a`, linkQuestions)}
   #v(0.35em)
 ${grids}
 ]`;
@@ -897,7 +913,7 @@ export function generateTypst(
   config: TestConfig,
   questions: Question[],
   narrativeList: Narrative[] = [],
-  options: { versionLabel?: string; padBeforeAnswerKey?: boolean; checkEquationOverflow?: boolean } = {},
+  options: { versionLabel?: string; padBeforeAnswerKey?: boolean; checkEquationOverflow?: boolean; linkQuestions?: boolean } = {},
 ): string {
   questions = questions.map(repairFrozenImageReferences);
   const allBodies = questions.map((q) => {
@@ -917,6 +933,7 @@ export function generateTypst(
   const flushLeft = preamble.includes(standardMath);
   const useScopedMath = config.customPreamble === undefined || flushLeft;
   const checkOverflow = options.checkEquationOverflow === true;
+  const linkQuestions = options.linkQuestions === true;
   const math = useScopedMath && twoColumns && usesEquationRules(config.equationLayoutOverrides, checkOverflow)
     ? { flushLeft, checkOverflow }
     : undefined;
@@ -941,7 +958,7 @@ export function generateTypst(
     const fullWidth = twoColumns && item.questions.some(q => config.equationLayoutOverrides?.[q.id] === 'full-width');
     let question: string;
     if (item.lead) {
-      question = renderTaskGroup(item, config, narrativeList, pointsText, boxes, math);
+      question = renderTaskGroup(item, config, narrativeList, pointsText, boxes, math, linkQuestions);
     } else {
       const q = item.questions[0];
       const body = renderBody(q, config, { narratives: narrativeList });
@@ -957,6 +974,7 @@ export function generateTypst(
     ${box}[${mcqMark(String(num), q, config)}*${num}.*], [${content}],
   )${fixedAnswerSpace(config, q.id)}
 ]`;
+      question = previewQuestionLink(question, q.id, 'question', String(num), linkQuestions);
     }
     if (fullWidth && config.columnRule) {
       // The column divider lives in the page background, behind the question.
@@ -973,7 +991,7 @@ ${question}
 
   const restoreKeyMath = moveMathRules && !keyMath ? standardMath : '';
   const answerKey = config.showAnswerKey
-    ? generateAnswerKey(config, ordered, narrativeList, options.padBeforeAnswerKey === true, keyMath, restoreKeyMath)
+    ? generateAnswerKey(config, ordered, narrativeList, options.padBeforeAnswerKey === true, keyMath, restoreKeyMath, linkQuestions)
     : '';
   const endTotal = config.showPointsTotal && config.pointsTotalPlacement === 'end' && ordered.length > 0
     ? `#v(0.6em)\n#align(right)[${pointsTotalLabel(config, total)}]\n`
