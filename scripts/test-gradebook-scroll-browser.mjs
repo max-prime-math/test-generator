@@ -80,6 +80,14 @@ try {
         await page.mouse.move(point.x, point.y);
       };
       await page.mouse.move(0, 0);
+      const rowColors = index => page.$$eval(`.score-grid tbody tr:nth-child(${index}) > *`, cells =>
+        cells.slice(0, 4).map(cell => getComputedStyle(cell).backgroundColor));
+      const [odd, even, nextOdd, header] = await Promise.all([
+        rowColors(3), rowColors(4), rowColors(5),
+        page.$eval('.score-grid thead th', cell => getComputedStyle(cell).backgroundColor),
+      ]);
+      assert.deepEqual(odd, nextOdd);
+      assert.ok(even.every((color, index) => color !== odd[index] && color !== header), 'striping includes the frozen cells and differs from the header');
       await hoverCell(first);
       await page.waitForSelector(expansion, { visible: true });
       assert.equal(await page.$eval(expansion, el => el.textContent), 'Assessment 0: Applications of quadratic functions and equations');
@@ -98,11 +106,16 @@ try {
       assert.equal(await page.$(expansion), null, 'the short heading is highlighted in place');
       await hoverCell('.score-grid tbody tr:nth-child(4) td:nth-child(3)');
       await page.waitForFunction(selector => document.querySelector(selector)?.textContent.startsWith('Assessment 0:'), {}, expansion);
+      const hoveredRow = await rowColors(4);
+      assert.notEqual(hoveredRow[0], even[0], 'hovering a score highlights the student name');
+      assert.equal(hoveredRow[0], hoveredRow[1], 'the name and total are highlighted together');
+      assert.equal(hoveredRow[3], even[3], 'the other assessment cells retain their stripe');
       const headingTop = await page.$eval(first, button => button.closest('th').getBoundingClientRect().top);
       const titleTop = () => page.$eval(expansion, title => title.getBoundingClientRect().top);
       assert.equal(await titleTop(), headingTop, 'hovering a score cell reveals the title in the heading row');
       await hoverCell('.score-grid tbody tr:nth-child(7) td:nth-child(3)');
       assert.equal(await titleTop(), headingTop, 'moving down the column keeps the reveal in the same place');
+      assert.deepEqual(await rowColors(4), even, 'moving to another student restores the original stripe');
       await hoverCell('.score-grid tbody tr:nth-child(4) td:nth-child(4)');
       await page.waitForSelector('.score-grid th:nth-child(4).title-highlighted');
       assert.equal(await page.$(expansion), null, 'hovering below a short heading highlights its cell');

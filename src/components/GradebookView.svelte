@@ -4022,7 +4022,7 @@
     border-bottom: 1px solid var(--border);
     border-right: 1px solid var(--border);
     padding: 3px 6px;
-    background: var(--bg);
+    background: var(--gradebook-row-bg, var(--bg));
     vertical-align: middle;
   }
 
@@ -4058,7 +4058,7 @@
   }
 
   .grading-grid tr.active-row th.grading-name {
-    background: color-mix(in srgb, var(--primary) 10%, var(--bg));
+    background: color-mix(in srgb, var(--primary) 10%, var(--gradebook-row-bg, var(--bg)));
   }
 
   .grading-grid tr.found-row th.grading-name {
@@ -4068,7 +4068,7 @@
   }
 
   .grading-grid tr.active-row td {
-    background: color-mix(in srgb, var(--primary) 4%, var(--bg));
+    background: color-mix(in srgb, var(--primary) 4%, var(--gradebook-row-bg, var(--bg)));
   }
 
   .grading-grid select {
@@ -4203,7 +4203,11 @@
     border-right: 1px solid var(--border);
     padding: 6px;
     vertical-align: middle;
-    background: var(--bg);
+    background: var(--gradebook-row-bg, var(--bg));
+  }
+
+  :is(.score-grid, .grading-grid) tbody tr:nth-child(even) {
+    --gradebook-row-bg: color-mix(in srgb, var(--bg) 65%, var(--bg-3));
   }
 
   .score-grid thead th {
@@ -4255,6 +4259,7 @@
   .score-grid td:hover,
   .score-grid th:focus-within,
   .score-grid td:focus-within,
+  .score-grid tbody tr:is(:hover, :focus-within) > :nth-child(-n+2),
   .score-grid thead th.title-highlighted { background: var(--bg-3); }
   :is(.score-grid, .grading-grid) .class-summary > :is(th, td) { background: var(--bg-2); border-top: 2px solid var(--border); font-weight: 600; }
   .class-summary th { text-align: left; }
@@ -4867,8 +4872,8 @@
   .grading-grid .frozen-total { position: sticky; left: 160px; z-index: 2; min-width: 136px; width: 136px; box-sizing: border-box; }
   .grading-grid th.grading-name { z-index: 2; }
   .grading-grid thead th.grading-name, .grading-grid thead th.frozen-total { z-index: 4; }
-  .grading-grid th.active-column, .grading-grid td.active-column { background: color-mix(in srgb, var(--primary) 12%, var(--bg)); }
-  .grading-grid tr.active-row td.active-column { background: color-mix(in srgb, var(--primary) 22%, var(--bg)); }
+  .grading-grid th.active-column, .grading-grid td.active-column { background: color-mix(in srgb, var(--primary) 12%, var(--gradebook-row-bg, var(--bg))); }
+  .grading-grid tr.active-row td.active-column { background: color-mix(in srgb, var(--primary) 22%, var(--gradebook-row-bg, var(--bg))); }
   .grading-grid .grade-cell:not(.frozen-total) { width: 72px; min-width: 72px; }
   .grading-grid .grade-cell:not(.frozen-total) input { width: 100%; min-width: 0; }
   .grading-grid .grade-cell input:disabled { cursor: default; background: var(--bg-2); }

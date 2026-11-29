@@ -57,6 +57,13 @@ try {
   assert.equal(await page.$('.section-removal'), null, 'section actions hide with the right pane');
 
   await page.click('.score-grid .score-cell');
+  const gradingColors = await page.$eval('.grading-grid', grid => {
+    const colors = row => [...row.cells].map(cell => getComputedStyle(cell).backgroundColor);
+    const [first, second] = grid.tBodies[0].rows;
+    return { header: colors(grid.tHead.rows[0]), first: colors(first), second: colors(second) };
+  });
+  assert.ok(gradingColors.second.every((color, index) => color !== gradingColors.first[index] && color !== gradingColors.header[index]),
+    'Grading has distinct stripes across its editable and frozen cells');
   const gradingRow = () => page.$$eval('.grading-grid tfoot button', buttons => buttons.map(button => button.textContent.trim()));
   assert.deepEqual(await gradingRow(), ['Median', '2 – 20%', '1', '2'], 'Grading shares the summary mode and ignores blank question scores');
   for (const expected of [
