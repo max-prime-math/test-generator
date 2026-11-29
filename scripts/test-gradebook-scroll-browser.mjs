@@ -109,13 +109,21 @@ try {
       const hoveredRow = await rowColors(4);
       assert.notEqual(hoveredRow[0], even[0], 'hovering a score highlights the student name');
       assert.equal(hoveredRow[0], hoveredRow[1], 'the name and total are highlighted together');
-      assert.equal(hoveredRow[3], even[3], 'the other assessment cells retain their stripe');
+      assert.notEqual(hoveredRow[3], even[3], 'the row gets a lighter highlight');
+      assert.notEqual(hoveredRow[3], hoveredRow[0], 'the name and total remain more prominent');
+      const highlightedColumn = await rowColors(5);
+      assert.notEqual(highlightedColumn[2], nextOdd[2], 'other rows highlight the hovered assessment column');
+      assert.equal(highlightedColumn[3], nextOdd[3], 'cells outside the hovered row and column keep their stripe');
+      assert.notEqual(await page.$eval('.score-grid tfoot td:nth-child(3)', cell => getComputedStyle(cell).backgroundColor),
+        await page.$eval('.score-grid tfoot td:nth-child(4)', cell => getComputedStyle(cell).backgroundColor), 'the column highlight reaches the summary');
       const headingTop = await page.$eval(first, button => button.closest('th').getBoundingClientRect().top);
       const titleTop = () => page.$eval(expansion, title => title.getBoundingClientRect().top);
       assert.equal(await titleTop(), headingTop, 'hovering a score cell reveals the title in the heading row');
       await hoverCell('.score-grid tbody tr:nth-child(7) td:nth-child(3)');
       assert.equal(await titleTop(), headingTop, 'moving down the column keeps the reveal in the same place');
-      assert.deepEqual(await rowColors(4), even, 'moving to another student restores the original stripe');
+      const previousRow = await rowColors(4);
+      assert.equal(previousRow[2], hoveredRow[3], 'the column highlight stays in place when moving between rows');
+      assert.equal(previousRow[3], even[3], 'moving to another student restores the adjacent stripe');
       await hoverCell('.score-grid tbody tr:nth-child(4) td:nth-child(4)');
       await page.waitForSelector('.score-grid th:nth-child(4).title-highlighted');
       assert.equal(await page.$(expansion), null, 'hovering below a short heading highlights its cell');
@@ -129,6 +137,11 @@ try {
       await page.keyboard.press('Escape');
       await page.waitForSelector(expansion, { hidden: true });
       await page.$eval(first, el => el.blur());
+      await page.mouse.move(0, 0);
+      assert.deepEqual(await rowColors(4), even, 'moving out of the grid clears both highlights');
+      await page.focus('.score-grid tbody tr:nth-child(4) td:nth-child(3) button');
+      assert.notEqual((await rowColors(5))[2], nextOdd[2], 'keyboard focus highlights the corresponding column');
+      await page.$eval('.score-grid tbody tr:nth-child(4) td:nth-child(3) button', el => el.blur());
     }
     await page.$eval('.work-area', pane => pane.scrollTo({ top: pane.scrollHeight, behavior: 'instant' }));
     await frames();

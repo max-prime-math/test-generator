@@ -1201,6 +1201,14 @@
     text: string;
     expansion: { left: number; top: number } | null;
   } | null>(null);
+  let overviewHoveredColumn = $state<number | null>(null);
+  let overviewFocusedColumn = $state<number | null>(null);
+  let overviewHighlightedColumn = $derived(overviewHoveredColumn ?? overviewFocusedColumn);
+
+  function overviewCellColumn(target: EventTarget | null): number | null {
+    const cell = target instanceof Element ? target.closest<HTMLTableCellElement>('th, td') : null;
+    return cell?.colSpan === 1 ? cell.cellIndex : null;
+  }
 
   function showOverviewTitle(anchor: HTMLElement) {
     const heading = anchor.closest('th');
@@ -1223,11 +1231,24 @@
 
   function handleOverviewPointerMove(event: PointerEvent) {
     if (event.pointerType === 'touch') return;
-    const cell = (event.target as Element).closest<HTMLTableCellElement>('th, td');
+    const column = overviewCellColumn(event.target);
+    overviewHoveredColumn = column;
     const table = event.currentTarget as HTMLTableElement;
-    const heading = cell?.colSpan === 1 ? table.tHead?.rows[0]?.cells[cell.cellIndex] : undefined;
+    const heading = column === null ? undefined : table.tHead?.rows[0]?.cells[column];
     if (!heading?.dataset.assessmentId) hideOverviewTitle();
     else if (overviewTitle?.anchor.closest('th') !== heading) showOverviewTitle(heading);
+  }
+
+  function clearOverviewHover() {
+    overviewHoveredColumn = null;
+    hideOverviewTitle();
+  }
+
+  function handleOverviewFocus(event: FocusEvent) {
+    const target = event.target;
+    overviewFocusedColumn = target instanceof Element && target.matches(':focus-visible')
+      ? overviewCellColumn(target)
+      : null;
   }
 
   function hideOverviewTitle(anchor?: HTMLElement) {
@@ -1235,6 +1256,7 @@
   }
 
   function updateOverviewTitle() {
+    overviewHoveredColumn = null;
     if (overviewTitle?.anchor.matches(':focus-visible')) showOverviewTitle(overviewTitle.anchor);
     else hideOverviewTitle();
   }
@@ -1476,7 +1498,8 @@
         observer.disconnect();
         pane.removeEventListener('scroll', onScrollOrResize);
         window.removeEventListener('resize', onScrollOrResize);
-        hideOverviewTitle();
+        clearOverviewHover();
+        overviewFocusedColumn = null;
       },
     };
   }
@@ -2097,13 +2120,15 @@
         </div>
         <div class="score-grid-wrap" use:pinOverviewHeader onscroll={updateOverviewTitle}>
           <table class="score-grid" style:--overview-column-count={overviewAssessments.length + 2}
-            onpointermove={handleOverviewPointerMove} onpointerleave={() => hideOverviewTitle()}>
+            onpointermove={handleOverviewPointerMove} onpointerleave={clearOverviewHover}
+            onfocusin={handleOverviewFocus} onfocusout={() => (overviewFocusedColumn = null)}>
             <thead>
               <tr>
-                <th aria-sort={overviewAriaSort('name')}><button class="overview-column" onclick={() => sortOverview('name')} title="Sort by student name">Student{overviewSortIndicator('name')}</button></th>
-                <th aria-sort={overviewAriaSort('total')}><button class="overview-column" onclick={() => sortOverview('total')} title="Sort by final grade">Total{overviewSortIndicator('total')}</button></th>
-                {#each overviewAssessments as assessment (assessment.id)}
+                <th aria-sort={overviewAriaSort('name')} class:column-highlighted={overviewHighlightedColumn === 0}><button class="overview-column" onclick={() => sortOverview('name')} title="Sort by student name">Student{overviewSortIndicator('name')}</button></th>
+                <th aria-sort={overviewAriaSort('total')} class:column-highlighted={overviewHighlightedColumn === 1}><button class="overview-column" onclick={() => sortOverview('total')} title="Sort by final grade">Total{overviewSortIndicator('total')}</button></th>
+                {#each overviewAssessments as assessment, index (assessment.id)}
                   <th aria-sort={overviewAriaSort(assessment.id)} data-assessment-id={assessment.id}
+                    class:column-highlighted={overviewHighlightedColumn === index + 2}
                     class:title-highlighted={overviewTitle?.assessmentId === assessment.id}>
                     <button class="overview-column assessment-column" onclick={() => sortOverview(assessment.id)}
                       onfocus={event => {
@@ -2121,18 +2146,18 @@
                 {#each overviewStudents as student (student.id)}
                   {@const finalGrade = studentFinalGrade(student)}
                   <tr class:inactive={!studentActiveInSection(student)}>
-                    <th>
+                    <th class:column-highlighted={overviewHighlightedColumn === 0}>
                       <button class="student-table-link" onclick={() => openStudentView(student.id)}>
                         {nameOf(student)}
                       </button>
                     </th>
-                    <td class="total-cell">
+                    <td class="total-cell" class:column-highlighted={overviewHighlightedColumn === 1}>
                       <button class="student-total-link" onclick={() => openStudentView(student.id)}>
                         <span>{finalGrade.primary}</span>
                       </button>
                     </td>
-                    {#each overviewAssessments as assessment (assessment.id)}
-                      <td>
+                    {#each overviewAssessments as assessment, index (assessment.id)}
+                      <td class:column-highlighted={overviewHighlightedColumn === index + 2}>
                         <button class="score-cell" onclick={() => { selectedAssessmentId = assessment.id; gradebookMode = 'grading'; }}>
                           <span>{overviewScore(student.id, assessment)}</span>
                           {#if isDropped(student.id, assessment.id)}<span class="dropped-score-label">Dropped</span>{/if}
@@ -2145,10 +2170,10 @@
             </tbody>
             <tfoot>
               <tr class="class-summary">
-                <th scope="row" title="Grades included in totals for active students; click to change summary"><button class="summary-cell" onclick={cycleSummary}>{summaryLabel}</button></th>
-                <td><button class="summary-cell" onclick={cycleSummary} aria-label={`${summaryLabel} final grade; change summary`}>{finalSummary()}</button></td>
-                {#each overviewAssessments as assessment (assessment.id)}
-                  <td><button class="summary-cell" onclick={cycleSummary} aria-label={`${summaryLabel} for ${assessment.savedTestName}; change summary`}>{assessmentSummary(assessment)}</button></td>
+                <th scope="row" class:column-highlighted={overviewHighlightedColumn === 0} title="Grades included in totals for active students; click to change summary"><button class="summary-cell" onclick={cycleSummary}>{summaryLabel}</button></th>
+                <td class:column-highlighted={overviewHighlightedColumn === 1}><button class="summary-cell" onclick={cycleSummary} aria-label={`${summaryLabel} final grade; change summary`}>{finalSummary()}</button></td>
+                {#each overviewAssessments as assessment, index (assessment.id)}
+                  <td class:column-highlighted={overviewHighlightedColumn === index + 2}><button class="summary-cell" onclick={cycleSummary} aria-label={`${summaryLabel} for ${assessment.savedTestName}; change summary`}>{assessmentSummary(assessment)}</button></td>
                 {/each}
               </tr>
             </tfoot>
@@ -4255,13 +4280,18 @@
   }
   .score-cell span,
   .student-total-link span { overflow: hidden; text-overflow: ellipsis; }
+  :is(.score-grid, .grading-grid) .class-summary > :is(th, td) { background: var(--bg-2); border-top: 2px solid var(--border); font-weight: 600; }
+  .score-grid :is(thead, tfoot) { --gradebook-row-bg: var(--bg-2); }
+  .score-grid :where(tbody tr:is(:hover, :focus-within)) > :is(th, td),
+  .score-grid :is(th, td).column-highlighted {
+    background: color-mix(in srgb, var(--gradebook-row-bg, var(--bg)) 70%, var(--bg-3));
+  }
   .score-grid th:hover,
   .score-grid td:hover,
   .score-grid th:focus-within,
   .score-grid td:focus-within,
   .score-grid tbody tr:is(:hover, :focus-within) > :nth-child(-n+2),
   .score-grid thead th.title-highlighted { background: var(--bg-3); }
-  :is(.score-grid, .grading-grid) .class-summary > :is(th, td) { background: var(--bg-2); border-top: 2px solid var(--border); font-weight: 600; }
   .class-summary th { text-align: left; }
   .summary-cell { width: 100%; border: 0; border-radius: 0; box-shadow: none; background: transparent; text-align: inherit; font-weight: inherit; }
   .grading-grid .class-summary > :is(th, td) { padding: 0; }
