@@ -89,6 +89,11 @@ try {
       assert.equal((await page.$$(tooltip)).length, 1, 'moving across the headings replaces the tooltip');
       await hoverCell('.score-grid tbody tr:nth-child(4) td:nth-child(3)');
       await page.waitForFunction(selector => document.querySelector(selector)?.textContent.startsWith('Assessment 0:'), {}, tooltip);
+      const headingTop = await page.$eval(first, button => button.closest('th').getBoundingClientRect().top);
+      const titleTop = () => page.$eval(tooltip, title => title.getBoundingClientRect().top);
+      assert.equal(await titleTop(), headingTop, 'hovering a score cell reveals the title in the heading row');
+      await hoverCell('.score-grid tbody tr:nth-child(7) td:nth-child(3)');
+      assert.equal(await titleTop(), headingTop, 'moving down the column keeps the reveal in the same place');
       await hoverCell('.score-grid tbody tr:nth-child(4) td:nth-child(4)');
       await page.waitForFunction(selector => document.querySelector(selector)?.textContent === 'Assessment 1', {}, tooltip);
       await hoverCell('.score-grid tbody tr:nth-child(4) td:nth-child(2)');
@@ -141,11 +146,15 @@ try {
       const rightOfFrozen = footer.querySelector('td').getBoundingClientRect().right;
       const y = footer.getBoundingClientRect().top + 10;
       const x = rightOfFrozen + 12;
-      return { x, y, title: document.elementFromPoint(x, y)?.closest('td')?.dataset.assessmentTitle };
+      const cell = document.elementFromPoint(x, y)?.closest('td');
+      const heading = cell && footer.closest('table').tHead.rows[0].cells[cell.cellIndex];
+      return { x, y, title: heading?.dataset.assessmentTitle, headingTop: heading?.getBoundingClientRect().top };
     });
     assert.ok(summaryCell.title, 'a horizontally scrolled assessment footer cell is visible');
     await page.mouse.move(summaryCell.x, summaryCell.y);
     await page.waitForFunction(title => document.querySelector('.overview-title-tooltip')?.textContent === title, {}, summaryCell.title);
+    assert.equal(await page.$eval('.overview-title-tooltip', title => title.getBoundingClientRect().top), summaryCell.headingTop,
+      'hovering the summary row reveals the title in the sticky heading after scrolling both axes');
   }
   assert.deepEqual(errors, []);
   console.log('Overview scrolling passed: uniform columns, title tooltips, local horizontal scrolling, stable page height, and frozen headers.');

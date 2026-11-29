@@ -1195,26 +1195,27 @@
     return overviewSort !== column ? '' : overviewSortDirection === 'asc' ? ' ↑' : ' ↓';
   }
 
-  let overviewTitle = $state<{ anchor: HTMLElement; text: string; left: number; edge: 'top' | 'bottom'; offset: number } | null>(null);
+  let overviewTitle = $state<{ anchor: HTMLElement; text: string; left: number; top: number } | null>(null);
 
   function showOverviewTitle(anchor: HTMLElement, title: string) {
-    const bounds = anchor.getBoundingClientRect();
+    const bounds = (anchor.closest('th') ?? anchor).getBoundingClientRect();
     const tooltipWidth = Math.min(360, window.innerWidth - 16);
-    const below = bounds.bottom < window.innerHeight / 2;
     overviewTitle = {
       anchor,
       text: title,
       left: Math.max(8, Math.min(bounds.left, window.innerWidth - tooltipWidth - 8)),
-      edge: below ? 'top' : 'bottom',
-      offset: (below ? bounds.bottom : window.innerHeight - bounds.top) + 4,
+      top: bounds.top,
     };
   }
 
   function handleOverviewPointerMove(event: PointerEvent) {
     if (event.pointerType === 'touch') return;
-    const cell = (event.target as Element).closest<HTMLTableCellElement>('[data-assessment-title]');
-    if (!cell) hideOverviewTitle();
-    else if (overviewTitle?.anchor !== cell) showOverviewTitle(cell, cell.dataset.assessmentTitle!);
+    const cell = (event.target as Element).closest<HTMLTableCellElement>('th, td');
+    const table = event.currentTarget as HTMLTableElement;
+    const heading = cell?.colSpan === 1 ? table.tHead?.rows[0]?.cells[cell.cellIndex] : undefined;
+    const title = heading?.dataset.assessmentTitle;
+    if (!heading || title === undefined) hideOverviewTitle();
+    else if (overviewTitle?.anchor.closest('th') !== heading) showOverviewTitle(heading, title);
   }
 
   function hideOverviewTitle(anchor?: HTMLElement) {
@@ -2118,7 +2119,7 @@
                       </button>
                     </td>
                     {#each overviewAssessments as assessment (assessment.id)}
-                      <td data-assessment-title={assessment.savedTestName}>
+                      <td>
                         <button class="score-cell" onclick={() => { selectedAssessmentId = assessment.id; gradebookMode = 'grading'; }}>
                           <span>{overviewScore(student.id, assessment)}</span>
                           {#if isDropped(student.id, assessment.id)}<span class="dropped-score-label">Dropped</span>{/if}
@@ -2134,7 +2135,7 @@
                 <th scope="row" title="Grades included in totals for active students; click to change summary"><button class="summary-cell" onclick={cycleSummary}>{summaryLabel}</button></th>
                 <td><button class="summary-cell" onclick={cycleSummary} aria-label={`${summaryLabel} final grade; change summary`}>{finalSummary()}</button></td>
                 {#each overviewAssessments as assessment (assessment.id)}
-                  <td data-assessment-title={assessment.savedTestName}><button class="summary-cell" onclick={cycleSummary} aria-label={`${summaryLabel} for ${assessment.savedTestName}; change summary`}>{assessmentSummary(assessment)}</button></td>
+                  <td><button class="summary-cell" onclick={cycleSummary} aria-label={`${summaryLabel} for ${assessment.savedTestName}; change summary`}>{assessmentSummary(assessment)}</button></td>
                 {/each}
               </tr>
             </tfoot>
@@ -2142,7 +2143,7 @@
         </div>
         {#if overviewTitle}
           <div class="overview-title-tooltip" use:portal aria-hidden="true"
-            style="left: {overviewTitle.left}px; {overviewTitle.edge}: {overviewTitle.offset}px">{overviewTitle.text}</div>
+            style:left={`${overviewTitle.left}px`} style:top={`${overviewTitle.top}px`}>{overviewTitle.text}</div>
         {/if}
       </section>
 
