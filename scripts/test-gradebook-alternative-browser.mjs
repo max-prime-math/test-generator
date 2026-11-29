@@ -139,16 +139,18 @@ try {
   await focus(3, 7);
   if (process.env.SCREENSHOT_PATH) await page.screenshot({ path: process.env.SCREENSHOT_PATH });
   await click('Overview');
-  const overview = await page.$eval('.score-grid-wrap', wrap => {
+  const overview = await page.$eval('.score-grid-wrap', async wrap => {
     const pane = wrap.closest('.work-area');
-    pane.scrollTo({ left: 1500, top: wrap.offsetTop + 700, behavior: 'instant' });
+    pane.scrollBy({ top: wrap.getBoundingClientRect().top - pane.getBoundingClientRect().top + 700, behavior: 'instant' });
+    wrap.scrollLeft = 1500;
+    await new Promise(requestAnimationFrame);
     const row = wrap.querySelectorAll('tbody tr')[25];
     const name = row.children[0].getBoundingClientRect(), total = row.children[1].getBoundingClientRect();
     const head = wrap.querySelector('thead th').getBoundingClientRect(), bounds = pane.getBoundingClientRect();
     const style = getComputedStyle(pane);
-    return { name: name.left, total: total.left, head: head.top, left: bounds.left + parseFloat(style.paddingLeft), top: bounds.top + parseFloat(style.paddingTop) };
+    return { name: name.left, nameRight: name.right, total: total.left, head: head.top, left: wrap.getBoundingClientRect().left + wrap.clientLeft, top: bounds.top + parseFloat(style.paddingTop) };
   });
-  assert.ok(Math.abs(overview.name - overview.left) <= 2 && Math.abs(overview.total - overview.left - 180) <= 2 && Math.abs(overview.head - overview.top) <= 2, JSON.stringify(overview));
+  assert.ok(Math.abs(overview.name - overview.left) <= 2 && Math.abs(overview.total - overview.nameRight) <= 2 && Math.abs(overview.head - overview.top) <= 2, JSON.stringify(overview));
   await page.setViewport({ width: 390, height: 844 });
   await click('Grading');
   const mobileScore = '.mobile-score-entry-list [aria-label="Alternative score for Student0 Name00"]';

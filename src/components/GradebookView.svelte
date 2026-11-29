@@ -12,6 +12,7 @@
   import type { GradebookData } from '../lib/types';
   import { describeBackup, downloadBrowserBackup, restoreFromFile } from '../lib/browser-backup';
   import { tick, untrack } from 'svelte';
+  import { portal } from '../lib/portal';
   import { bank } from '../lib/bank.svelte';
   import { gradebook } from '../lib/gradebook.svelte';
   import { gradebookOverviewCsv, gradebookScoresCsv, parseGradebookBackup, stringifyGradebookBackup } from '../lib/gradebook-backup';
@@ -777,6 +778,7 @@
       if (pointsEdit) { event.preventDefault(); pointsEdit = null; return; }
       if (totalEdit) { event.preventDefault(); totalEdit = null; return; }
       if (smallPaneOpen) { event.preventDefault(); hideDetails(); return; }
+      hideOverviewTitle();
     }
     if (smallPaneOpen && detailRail && event.key === 'Tab') {
       const controls = Array.from(detailRail.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), summary, textarea:not(:disabled), a[href], [tabindex="0"]')).filter(element => element.checkVisibility());
@@ -1160,6 +1162,30 @@
     return overviewSort !== column ? '' : overviewSortDirection === 'asc' ? ' ↑' : ' ↓';
   }
 
+  let overviewTitle = $state<{ anchor: HTMLButtonElement; text: string; left: number; edge: 'top' | 'bottom'; offset: number } | null>(null);
+
+  function showOverviewTitle(anchor: HTMLButtonElement, title: string) {
+    const bounds = anchor.getBoundingClientRect();
+    const tooltipWidth = Math.min(360, window.innerWidth - 16);
+    const below = bounds.bottom < window.innerHeight / 2;
+    overviewTitle = {
+      anchor,
+      text: title,
+      left: Math.max(8, Math.min(bounds.left, window.innerWidth - tooltipWidth - 8)),
+      edge: below ? 'top' : 'bottom',
+      offset: (below ? bounds.bottom : window.innerHeight - bounds.top) + 4,
+    };
+  }
+
+  function hideOverviewTitle(anchor?: HTMLButtonElement) {
+    if (!anchor || overviewTitle?.anchor === anchor) overviewTitle = null;
+  }
+
+  function updateOverviewTitle() {
+    if (overviewTitle?.anchor.matches(':focus-visible')) showOverviewTitle(overviewTitle.anchor, overviewTitle.text);
+    else hideOverviewTitle();
+  }
+
   function searchClassName(section: GradebookSection): string {
     return allClasses.find(course => course.id === section.linkedClassId)?.name ?? section.name;
   }
@@ -1372,6 +1398,34 @@
     window.addEventListener('resize', resize);
     resize();
     return { destroy() { observer.disconnect(); window.removeEventListener('resize', resize); } };
+  }
+
+  /** Keep the header pinned to the work pane while the grid owns horizontal scrolling. */
+  function pinOverviewHeader(node: HTMLDivElement) {
+    const pane = node.closest<HTMLElement>('.work-area')!;
+    const update = () => {
+      const paneTop = pane.getBoundingClientRect().top + parseFloat(getComputedStyle(pane).paddingTop);
+      const gridTop = node.getBoundingClientRect().top + node.clientTop;
+      node.style.setProperty('--overview-header-top', `${Math.max(0, paneTop - gridTop)}px`);
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(pane);
+    observer.observe(pane.querySelector('.work-content')!);
+    const onScrollOrResize = () => {
+      update();
+      updateOverviewTitle();
+    };
+    pane.addEventListener('scroll', onScrollOrResize, { passive: true });
+    window.addEventListener('resize', onScrollOrResize);
+    update();
+    return {
+      destroy() {
+        observer.disconnect();
+        pane.removeEventListener('scroll', onScrollOrResize);
+        window.removeEventListener('resize', onScrollOrResize);
+        hideOverviewTitle();
+      },
+    };
   }
 
   /** Reveal the whole cell and, when there is room, the next question. Never animate. */
@@ -1988,14 +2042,26 @@
             </div>
           </article>
         </div>
-        <div class="score-grid-wrap">
-          <table class="score-grid">
+        <div class="score-grid-wrap" use:pinOverviewHeader onscroll={updateOverviewTitle}>
+          <table class="score-grid" style:--overview-column-count={overviewAssessments.length + 2}>
             <thead>
               <tr>
                 <th aria-sort={overviewAriaSort('name')}><button class="overview-column" onclick={() => sortOverview('name')} title="Sort by student name">Student{overviewSortIndicator('name')}</button></th>
                 <th aria-sort={overviewAriaSort('total')}><button class="overview-column" onclick={() => sortOverview('total')} title="Sort by final grade">Total{overviewSortIndicator('total')}</button></th>
                 {#each overviewAssessments as assessment (assessment.id)}
-                  <th aria-sort={overviewAriaSort(assessment.id)} title={assessment.savedTestName}><button class="overview-column" onclick={() => sortOverview(assessment.id)}>{assessment.savedTestName}{overviewSortIndicator(assessment.id)}</button></th>
+                  <th aria-sort={overviewAriaSort(assessment.id)}>
+                    <button class="overview-column assessment-column" onclick={() => sortOverview(assessment.id)}
+                      onpointermove={event => {
+                        if (event.pointerType !== 'touch' && overviewTitle?.anchor !== event.currentTarget) {
+                          showOverviewTitle(event.currentTarget, assessment.savedTestName);
+                        }
+                      }}
+                      onpointerleave={event => hideOverviewTitle(event.currentTarget)}
+                      onfocus={event => {
+                        if (event.currentTarget.matches(':focus-visible')) showOverviewTitle(event.currentTarget, assessment.savedTestName);
+                      }}
+                      onblur={event => hideOverviewTitle(event.currentTarget)}><span class="assessment-column-title">{assessment.savedTestName}</span>{#if overviewSort === assessment.id}<span aria-hidden="true">{overviewSortIndicator(assessment.id)}</span>{/if}</button>
+                  </th>
                 {/each}
               </tr>
             </thead>
@@ -2039,6 +2105,10 @@
             </tfoot>
           </table>
         </div>
+        {#if overviewTitle}
+          <div class="overview-title-tooltip" use:portal aria-hidden="true"
+            style="left: {overviewTitle.left}px; {overviewTitle.edge}: {overviewTitle.offset}px">{overviewTitle.text}</div>
+        {/if}
       </section>
 
       </div>
@@ -2987,7 +3057,6 @@
   }
 
   .work-area {
-    --work-area-gutter: 14px;
     grid-area: work;
     min-width: 0;
     overflow: auto;
@@ -3460,16 +3529,7 @@
     padding: 10px;
   }
 
-  .score-section { position: relative; }
-  .score-section::after {
-    content: '';
-    position: absolute;
-    inset: -1px;
-    z-index: 5;
-    pointer-events: none;
-    border: 1px solid var(--border);
-    border-radius: inherit;
-  }
+  .score-section { container-type: inline-size; }
 
   .weights-grid {
     display: grid;
@@ -3806,15 +3866,16 @@
   }
 
   .score-grid-wrap {
-    /* Overview uses the work pane for both axes; every student stays in the page. */
-    overflow: visible;
+    --overview-column-width: 160px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
     border: 1px solid var(--border);
     border-radius: 6px;
   }
 
   .score-grid {
-    width: 100%;
-    min-width: 680px;
+    width: calc(var(--overview-column-width) * var(--overview-column-count));
+    table-layout: fixed;
     border-collapse: separate;
     border-spacing: 0;
     font-size: 13px;
@@ -4064,18 +4125,13 @@
 
   .score-grid thead th {
     position: sticky;
-    top: 0;
+    top: var(--overview-header-top, 0px);
     z-index: 1;
     background: var(--bg-2);
-    max-width: 160px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .score-grid tbody th {
     text-align: left;
-    min-width: 160px;
   }
 
   .score-cell {
@@ -4103,7 +4159,15 @@
   .score-grid tbody th,
   .score-grid tbody td,
   .score-grid thead th { padding: 0; }
-  .score-grid button { padding: 8px 10px; min-height: 34px; white-space: nowrap; }
+  .score-grid button {
+    padding: 8px 10px;
+    min-height: 34px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .score-cell span,
+  .student-total-link span { overflow: hidden; text-overflow: ellipsis; }
   .score-grid th:hover,
   .score-grid td:hover,
   .score-grid th:focus-within,
@@ -4115,6 +4179,22 @@
   .score-grid button:hover { background: transparent; }
   .score-grid button:focus-visible { outline-offset: -2px; }
   .overview-column { width: 100%; border-radius: 0; box-shadow: none; background: transparent; text-align: inherit; }
+  .assessment-column { display: flex; align-items: center; gap: 4px; }
+  .assessment-column-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .overview-title-tooltip {
+    position: fixed;
+    z-index: 40;
+    max-width: min(360px, calc(100vw - 16px));
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--text);
+    box-shadow: 0 4px 12px rgb(0 0 0 / 20%);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+    pointer-events: none;
+  }
   .student-picker-menu span { white-space: normal; overflow-wrap: anywhere; }
   .grading-grid .state-column, .grading-grid .score-state { position: sticky; right: 0; width: 1%; min-width: 124px; max-width: 124px; z-index: 2; box-sizing: border-box; }
   .grading-grid .score-state { text-align: center; }
@@ -4235,7 +4315,6 @@
 
     .work-area {
       order: 1;
-      --work-area-gutter: 10px;
       padding: 10px;
     }
 
@@ -4707,20 +4786,21 @@
   .alternative-entry input:invalid { outline: 1px solid var(--danger); outline-offset: -1px; }
   .alternative-total { display: grid; gap: 2px; }
   .alternative-total > small { color: var(--text-2); font-size: 10px; text-align: right; }
-  .score-grid tr > :first-child { position: sticky; left: 0; z-index: 2; min-width: 180px; width: 180px; max-width: 180px; box-sizing: border-box; border-left: 1px solid var(--border); }
-  .score-grid tr > :first-child::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    right: 100%;
-    bottom: 0;
-    width: var(--work-area-gutter);
-    background: var(--bg);
+  .score-grid tr > :first-child button { text-align: left; }
+  @container (min-width: 240px) {
+    .score-grid-wrap { scroll-padding-left: var(--overview-column-width); }
+    .score-grid tr > th:first-child { position: sticky; left: 0; z-index: 2; }
+    .score-grid thead tr > th:first-child { z-index: 3; }
   }
-  .score-grid thead tr > :first-child::before,
-  .score-grid tfoot tr > :first-child::before { background: var(--bg-2); }
-  .score-grid tr > :first-child button { width: 100%; overflow: hidden; text-overflow: ellipsis; text-align: left; }
-  .score-grid tr > :nth-child(2) { position: sticky; left: 180px; z-index: 2; min-width: 90px; }
-  .score-grid thead tr > :first-child, .score-grid thead tr > :nth-child(2) { z-index: 4; }
-  .grading-grid .frozen-total, .score-grid tr > :nth-child(2) { box-shadow: 2px 0 var(--border); }
+  @container (min-width: 400px) {
+    .score-grid-wrap { scroll-padding-left: calc(2 * var(--overview-column-width)); }
+    .score-grid tr > :nth-child(2) {
+      position: sticky;
+      left: var(--overview-column-width);
+      z-index: 2;
+      box-shadow: 2px 0 var(--border);
+    }
+    .score-grid thead tr > :nth-child(2) { z-index: 3; }
+  }
+  .grading-grid .frozen-total { box-shadow: 2px 0 var(--border); }
 </style>

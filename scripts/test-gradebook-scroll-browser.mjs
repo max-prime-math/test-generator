@@ -18,7 +18,7 @@ try {
       sections: [{ id: 'section', name: 'Long Overview' }],
       students: Array.from({ length: 60 }, (_, i) => ({ id: `s${i}`, firstName: 'Student', lastName: String(i).padStart(2, '0') })),
       enrollments: Array.from({ length: 60 }, (_, i) => ({ id: `e${i}`, sectionId: 'section', studentId: `s${i}` })),
-      assessments: Array.from({ length: 30 }, (_, i) => ({ id: `a${i}`, sectionId: 'section', savedTestId: '', source: 'external', savedTestName: `Assessment ${i}`, totalPoints: 10, testType: 'test' })),
+      assessments: Array.from({ length: 30 }, (_, i) => ({ id: `a${i}`, sectionId: 'section', savedTestId: '', source: 'external', savedTestName: i % 2 ? `Assessment ${i}` : `Assessment ${i}: Applications of quadratic functions and equations`, administeredAt: i + 1, totalPoints: 10, testType: 'test' })),
     }));
   });
   await page.goto(`${server.resolvedUrls.local[0]}#/gradebook`, { waitUntil: 'networkidle0' });
@@ -36,7 +36,66 @@ try {
     assert.ok(before.height > before.viewport, 'fixture must exercise the main page scrollbar');
     assert.equal(before.rows, 60, 'all rows exist before scrolling');
     assert.ok(before.gridHeight > before.viewport, 'Overview expands to show the entire roster in the page');
-    assert.equal(await page.$eval('.score-grid-wrap', grid => getComputedStyle(grid).overflowY), 'visible', 'Overview has no inner vertical scroll area');
+    const horizontal = await page.$eval('.score-grid-wrap', wrap => {
+      const pane = wrap.closest('.work-area');
+      const bounds = wrap.getBoundingClientRect();
+      const headers = [...wrap.querySelectorAll('thead th')];
+      const title = headers[2].querySelector('.assessment-column-title');
+      const titleStyles = getComputedStyle(title);
+      return {
+        paneWidth: pane.clientWidth, paneContentWidth: pane.scrollWidth,
+        gridWidth: wrap.clientWidth, gridContentWidth: wrap.scrollWidth,
+        gridHeight: wrap.clientHeight, gridContentHeight: wrap.scrollHeight,
+        widths: [...new Set(headers.map(th => th.getBoundingClientRect().width))],
+        titleClipped: title.scrollWidth > title.clientWidth && titleStyles.textOverflow === 'ellipsis',
+        outsideTable: !document.elementFromPoint(bounds.right + 3, headers[0].getBoundingClientRect().top + 10)?.closest('.score-grid'),
+      };
+    });
+    assert.equal(horizontal.widths.length, 1, 'every column shares the same width');
+    assert.ok(horizontal.titleClipped && horizontal.outsideTable, JSON.stringify(horizontal));
+    assert.ok(horizontal.gridContentWidth > horizontal.gridWidth, 'fixture overflows horizontally');
+    assert.equal(horizontal.paneContentWidth, horizontal.paneWidth, 'middle pane has no horizontal overflow');
+    assert.equal(horizontal.gridContentHeight, horizontal.gridHeight, 'Overview has no inner vertical scroll range');
+    const toolbarLeft = () => page.$eval('.score-section > .panel-header', header => header.getBoundingClientRect().left);
+    const beforeWheel = await toolbarLeft();
+    const hoverPoint = await page.$eval('.score-grid thead th:nth-child(3)', header => {
+      const bounds = header.getBoundingClientRect();
+      return { x: bounds.left + 12, y: bounds.top + 10 };
+    });
+    await page.mouse.move(hoverPoint.x, hoverPoint.y);
+    await page.mouse.wheel({ deltaX: 640 });
+    await page.waitForFunction(() => document.querySelector('.score-grid-wrap').scrollLeft > 0);
+    assert.equal(await toolbarLeft(), beforeWheel, 'horizontal wheel input leaves the toolbar in place');
+    await page.$eval('.score-grid-wrap', wrap => wrap.scrollLeft = 0);
+    await frames();
+    if (width === 1440) {
+      const tooltip = '.overview-title-tooltip';
+      const first = '.score-grid thead th:nth-child(3) button';
+      const second = '.score-grid thead th:nth-child(4) button';
+      const hoverHeading = async selector => {
+        const point = await page.$eval(selector, el => {
+          const bounds = el.getBoundingClientRect();
+          return { x: bounds.left + 12, y: bounds.top + 10 };
+        });
+        await page.mouse.move(point.x, point.y);
+      };
+      await page.mouse.move(0, 0);
+      await hoverHeading(first);
+      await page.waitForSelector(tooltip, { visible: true });
+      assert.equal(await page.$eval(tooltip, el => el.textContent), 'Assessment 0: Applications of quadratic functions and equations');
+      await hoverHeading(second);
+      await page.waitForFunction(selector => document.querySelector(selector)?.textContent === 'Assessment 1', {}, tooltip);
+      assert.equal(await page.$eval(tooltip, el => el.textContent), 'Assessment 1');
+      assert.equal((await page.$$(tooltip)).length, 1, 'moving across the headings replaces the tooltip');
+      await page.mouse.move(0, 0);
+      await page.waitForSelector(tooltip, { hidden: true });
+      await page.focus('.score-grid thead th:nth-child(2) button');
+      await page.keyboard.press('Tab');
+      assert.equal(await page.$eval(tooltip, el => el.textContent), 'Assessment 0: Applications of quadratic functions and equations');
+      await page.keyboard.press('Escape');
+      await page.waitForSelector(tooltip, { hidden: true });
+      await page.$eval(first, el => el.blur());
+    }
     await page.$eval('.work-area', pane => pane.scrollTo({ top: pane.scrollHeight, behavior: 'instant' }));
     await frames();
     const after = await dimensions();
@@ -51,32 +110,30 @@ try {
     await page.waitForFunction(() => { const pane = document.querySelector('.work-area'); return Math.abs(pane.scrollTop + pane.clientHeight - pane.scrollHeight) <= 1; });
     await frames();
     assert.equal((await dimensions()).height, before.height);
-    const grid = await page.$eval('.score-grid-wrap', wrap => {
+    await page.$eval('.score-grid-wrap', wrap => {
       const pane = wrap.closest('.work-area');
       pane.scrollTo({ top: pane.scrollHeight, left: 1000, behavior: 'instant' });
+      wrap.scrollLeft = 1000;
+    });
+    await frames();
+    const grid = await page.$eval('.score-grid-wrap', wrap => {
+      const pane = wrap.closest('.work-area');
       const header = wrap.querySelector('thead th').getBoundingClientRect();
       const last = wrap.querySelector('tbody tr:last-child').getBoundingClientRect();
       const summary = wrap.querySelector('tfoot').getBoundingClientRect();
       const bounds = pane.getBoundingClientRect();
-      const frozenName = wrap.querySelector('tbody th');
-      const frozenNameStyle = getComputedStyle(frozenName);
-      const leftMask = getComputedStyle(frozenName, '::before');
-      const panelOutline = getComputedStyle(wrap.closest('.score-section'), '::after');
+      const frozenName = wrap.querySelector('tbody th').getBoundingClientRect();
+      const frozenTotal = wrap.querySelector('tbody .total-cell').getBoundingClientRect();
       return { atBottom: Math.abs(pane.scrollTop + pane.clientHeight - pane.scrollHeight) <= 1,
         headerVisible: Math.abs(header.top - bounds.top - parseFloat(getComputedStyle(pane).paddingTop)) <= 2,
         lastVisible: last.top >= header.bottom && last.bottom <= bounds.bottom,
         summaryVisible: summary.bottom <= bounds.bottom,
-        leftMaskWidth: parseFloat(leftMask.width),
-        leftGutter: parseFloat(getComputedStyle(pane).paddingLeft),
-        leftMaskOpaque: leftMask.backgroundColor !== 'rgba(0, 0, 0, 0)',
-        leftEdgeOutlined: parseFloat(frozenNameStyle.borderLeftWidth) >= 1 && frozenNameStyle.borderLeftStyle !== 'none',
-        outerPanelOutlined: parseFloat(panelOutline.borderLeftWidth) >= 1 && panelOutline.borderLeftStyle !== 'none' };
+        frozenName: Math.abs(frozenName.left - wrap.getBoundingClientRect().left - wrap.clientLeft) <= 1,
+        frozenTotal: Math.abs(frozenTotal.left - frozenName.right) <= 1 };
     });
     assert.ok(grid.atBottom && grid.headerVisible && grid.lastVisible && grid.summaryVisible, JSON.stringify(grid));
-    assert.ok(grid.leftMaskOpaque && grid.leftMaskWidth >= grid.leftGutter, `Frozen names must mask scrolled scores in the left gutter: ${JSON.stringify(grid)}`);
-    assert.ok(grid.leftEdgeOutlined, `The frozen Student column must draw the overview grid's visible left outline: ${JSON.stringify(grid)}`);
-    assert.ok(grid.outerPanelOutlined, `The rounded Grade overview panel must redraw its outer outline above the frozen-column mask: ${JSON.stringify(grid)}`);
+    assert.ok(grid.frozenName && grid.frozenTotal, JSON.stringify(grid));
   }
   assert.deepEqual(errors, []);
-  console.log('Overview scrolling passed: full roster, one vertical scroll area, stable page height, wheel and scrollbar reach the bottom, frozen headers retained.');
+  console.log('Overview scrolling passed: uniform columns, title tooltips, local horizontal scrolling, stable page height, and frozen headers.');
 } finally { await browser?.close(); await server.close(); }

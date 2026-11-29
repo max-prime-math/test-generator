@@ -143,7 +143,7 @@ The overview score grid shows students by assessment. Its bottom **Average (mean
 
 The right pane lists every assessment. Select one to start grading; select it again to expand its question snapshots. Use **Totals — Points / Percent / Both** beside the grading controls to show totals as `10/20`, `50%`, or `10/20 – 50%`. This choice is remembered on this device and updates while scores are entered.
 
-Overview displays the entire roster in the main page, with one scroll area instead of a separate scrolling grid. The Overview and Grading grids keep their column headings at the top and student names and totals frozen on the left as you scroll. In Grading, the active row and column are highlighted. Keyboard navigation instantly reveals the entire selected cell and the next question when space permits; scrolling is never animated.
+Overview displays the entire roster in the main pane and scrolls wide score grids horizontally inside the Grade overview panel. Its columns have equal widths. Hover over an assessment heading or focus it with the keyboard to see the full title. The Overview and Grading grids keep their column headings at the top and freeze student names and totals on the left when space permits. In Grading, the active row and column are highlighted. Keyboard navigation instantly reveals the entire selected cell and the next question when space permits; scrolling is never animated.
 
 The Grading view supports spreadsheet-style per-question score entry:
 
