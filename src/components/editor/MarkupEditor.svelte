@@ -20,7 +20,7 @@
 </script>
 <div class="markup">
   <div class="heading"><strong>{label}</strong><div><button onclick={() => graphOpen = true}>▦ Add graph</button> <button onclick={() => imageOpen = true}>▣ Add picture</button></div></div>
-  <TypstSource bind:this={source} bind:value {rows} {label} autofocusSource={focusOnMount} placeholder="Write {label.toLowerCase()} in Typst. Use $...$ for math." />
+  <TypstSource bind:this={source} bind:value {rows} {label} {imageBankId} autofocusSource={focusOnMount} placeholder="Write {label.toLowerCase()} in Typst. Use $...$ for math." />
   <PictureStrip bind:value {context} {imageBankId} />
 </div>
 {#if graphOpen}<MathGraphModal {context} oninsert={name => insert(imageMarkup(name))} onclose={() => graphOpen = false} />{/if}

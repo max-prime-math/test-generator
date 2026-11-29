@@ -72,6 +72,8 @@ highlighting is on by default and can be turned off there. Vim mode is optional 
 each newly opened source field in Normal mode. Press **i** to type and **Esc** to return
 to Normal mode. Both preferences are saved in this browser.
 
+Place the caret next to a parenthesis, square bracket, or brace to highlight its partner. A wavy underline marks a missing or mismatched partner.
+
 | Key | Action |
 |---|---|
 | Ctrl/Cmd+Enter | Save & New when editing the bank |
@@ -106,6 +108,8 @@ Imported questions arrive as drafts this way: **Bulk Entry / Import** → review
 ### Adding a Picture
 
 **▣ Add picture** opens the bank's pictures. Search and choose one, or upload a new PNG, JPEG, SVG, WebP or GIF file, then set its width and insert it.
+
+To insert a screenshot or another copied image, place the caret in a source field and press **Ctrl/Cmd+V**. The editor stores the picture in the bank and inserts its Typst reference at the caret. Use the picture card below the field to adjust width and placement.
 
 ### Pictures in This Text
 

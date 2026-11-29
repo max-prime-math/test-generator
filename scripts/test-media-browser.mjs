@@ -20,6 +20,22 @@ try {
     }, scope, text), `Missing button ${text}`);
   }
   const input = async (selector, value, target = page) => target.$eval(selector, (el, value) => { el.value = value; el.dispatchEvent(new Event('input', { bubbles: true })); }, value);
+  const questionSource = '.cm-content[aria-label="Question"]';
+  async function pastePicture(selector) {
+    await page.focus(selector);
+    assert.equal(await page.$eval(selector, async field => {
+      const canvas = new OffscreenCanvas(24, 16);
+      const context = canvas.getContext('2d');
+      context.fillStyle = '#2563eb';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File([await canvas.convertToBlob()], 'image.png', { type: 'image/png' }));
+      clipboardData.setData('text/plain', 'Pasted picture');
+      return field.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+    }), false, 'image paste is handled by the source editor');
+    await waitForSource(page, selector, '/imgs/clipboard-', 'includes');
+    return (await page.$eval(selector, sourceText)).match(/\/imgs\/(clipboard-[\da-f-]+)/)[1];
+  }
   await click('.editor-workspace .actions button', '+ New Question');
   await page.waitForSelector('.cm-content[aria-label="Question"]');
   await page.type('.cm-content[aria-label="Question"]', 'Use the graph to answer the question.');
@@ -163,6 +179,15 @@ try {
   }, dormant);
   assert.deepEqual(scoped.names, ['source-photo', 'source-photo-edited']);
   assert.equal(scoped.leakedToActive, false, 'Question-level copy stays in the source bank');
+  await page.focus(questionSource);
+  await page.keyboard.press('End');
+  const dormantClipboardName = await pastePicture(questionSource);
+  assert.deepEqual(await page.evaluate(async ({ sourceBankId, name }) => {
+    const { bankWorkspaces } = await import('/src/lib/bank-workspaces.svelte.ts');
+    const { imageStore } = await import('/src/lib/image-store.svelte.ts');
+    const pictures = await bankWorkspaces.readDormantImages(sourceBankId, [name]);
+    return { ext: pictures[0]?.ext, inActiveBank: imageStore.has(name) };
+  }, { sourceBankId: dormant.sourceBankId, name: dormantClipboardName }), { ext: 'png', inActiveBank: false });
   const beforeDormantSave = await page.evaluate(async () => {
     const { editor } = await import('/src/lib/editor/editor-state.svelte.ts');
     return { field: editor.current?.fields.body, data: editor.current && editor.saveData(editor.current).body, sourceId: editor.current?.sourceId };
@@ -178,12 +203,34 @@ try {
     return { body: snapshot?.questions.find(question => question.id === questionId)?.body, questions: snapshot?.questions.map(question => ({ id: question.id, body: question.body })) };
   }, dormant);
   assert.match(savedDormant.body ?? JSON.stringify(savedDormant.questions), /source-photo-edited/);
+  assert.ok((savedDormant.body ?? JSON.stringify(savedDormant.questions)).includes(dormantClipboardName));
+
+  await click('.editor-workspace .actions button', '+ New Question');
+  await page.type(questionSource, 'Use the picture.');
+  const clipboardName = await pastePicture(questionSource);
+  assert.match(await page.$eval(questionSource, sourceText), /^Use the picture\.\n\n#align\(center, image\(/);
+  await page.waitForSelector('.preview .svg svg image', { timeout: 30000 });
+  await page.keyboard.down('Control');
+  await page.keyboard.press('z');
+  await page.keyboard.up('Control');
+  await waitForSource(page, questionSource, 'Use the picture.');
+  await page.keyboard.down('Control');
+  await page.keyboard.down('Shift');
+  await page.keyboard.press('Z');
+  await page.keyboard.up('Shift');
+  await page.keyboard.up('Control');
+  await waitForSource(page, questionSource, clipboardName, 'includes');
+  await click('.editor-workspace .actions button', 'Save');
+  await page.waitForFunction(name => JSON.parse(localStorage.getItem('math-test-bank-v2')).some(question => question.images?.includes(name)), {}, clipboardName);
+  await page.reload({ waitUntil: 'networkidle0' });
+  await waitForSource(page, questionSource, clipboardName, 'includes');
+  await page.waitForSelector('.preview .svg svg image', { timeout: 30000 });
   await page.setViewport({ width: 390, height: 844 });
   await click('.editor-workspace .actions button', 'Image library');
   await page.screenshot({ path: '/tmp/testgen-media-mobile.png' });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(errors, []);
-  console.log('Media browser checks passed: graph creation/render/reopen and invalid-draft recovery, immutable graph edits, collapsed cards, placement, rename references, shared and per-occurrence replacement, source-bank thumbnails, question-scoped picture editing, removal and protected deletion.');
+  console.log('Media browser checks passed: graph and picture editing, bank isolation, protected deletion, and clipboard image insertion, undo, redo, and reopening.');
 } catch (error) {
   console.error(error);
   if (browser) { const pages = await browser.pages(); const page = pages.at(-1); if (page) { await page.screenshot({ path: '/tmp/testgen-media-failure.png' }); console.error((await page.$eval('body', el => el.innerText)).slice(-4000)); } }

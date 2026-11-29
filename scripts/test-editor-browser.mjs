@@ -361,6 +361,24 @@ try {
   assert.ok(await page.$('.preview .svg svg'), 'the last Student preview remains visible');
   await page.click(jump);
   assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Question');
+  const checkBrackets = async (className, expected) => {
+    const selector = `${questionSource} .${className}`;
+    await page.waitForFunction((selector, expected) => {
+      return [...document.querySelectorAll(selector)].map(bracket => bracket.textContent).join('') === expected;
+    }, {}, selector, expected);
+    return page.$eval(selector, bracket => {
+      const style = getComputedStyle(bracket);
+      return { boxShadow: style.boxShadow, underlineStyle: style.textDecorationStyle };
+    });
+  };
+  await replaceSource(page, questionSource, '#strong[Factor $(x + 1)$]');
+  assert.notEqual((await checkBrackets('cm-matchingBracket', '[]')).boxShadow, 'none', 'matching brackets get a visible underline');
+  for (let step = 0; step < 3; step++) await page.keyboard.press('ArrowLeft');
+  await checkBrackets('cm-matchingBracket', '()');
+  await replaceSource(page, questionSource, '#strong[Factor.)');
+  assert.equal((await checkBrackets('cm-nonmatchingBracket', '[)')).underlineStyle, 'wavy');
+  await replaceSource(page, questionSource, '#strong[');
+  await checkBrackets('cm-nonmatchingBracket', '[');
   await replaceSource(page, questionSource, example);
 
   const openEditorSettings = async () => {
@@ -382,6 +400,10 @@ try {
   await waitForSource(page, questionSource, example);
   assert.equal(await page.$(questionSource + ' .cm-line span'), null, 'highlighting preference survives reload');
   await page.focus(questionSource);
+  await page.keyboard.press('f');
+  await page.keyboard.press('[');
+  await checkBrackets('cm-matchingBracket', '[]');
+  await page.keyboard.press('0');
   await page.keyboard.press('i');
   await page.keyboard.type('Practice ');
   await page.keyboard.press('Escape');
@@ -391,6 +413,23 @@ try {
   await shortcut('Enter');
   await waitForSource(page, questionSource, '');
   await page.waitForFunction(body => JSON.parse(localStorage.getItem('math-test-bank-v2')).some(q => q.body === body), {}, example);
+  const checkCaret = async (active, inactive) => {
+    await page.focus(`.cm-content[aria-label="${active}"]`);
+    await page.waitForFunction((active, inactive) => {
+      const editorFor = label => document.querySelector(`.cm-content[aria-label="${label}"]`)?.closest('.cm-editor');
+      const focusedCursor = editorFor(active)?.querySelector('.cm-fat-cursor');
+      const unfocusedCursor = editorFor(inactive)?.querySelector('.cm-fat-cursor');
+      return focusedCursor && getComputedStyle(focusedCursor).visibility === 'visible'
+        && unfocusedCursor && getComputedStyle(unfocusedCursor).visibility === 'hidden';
+    }, {}, active, inactive);
+  };
+  await page.select('.question-type select', 'mcq');
+  await checkCaret('Choice A', 'Choice B');
+  await checkCaret('Choice B', 'Choice A');
+  await page.evaluate(id => { location.hash = `#/editor/${id}`; }, legacyMultipartId);
+  await page.waitForSelector('.cm-content[aria-label="Part a"]', { visible: true });
+  await checkCaret('Part a', 'Part b');
+  await checkCaret('Part b', 'Part a');
   assert.deepEqual(errors, []);
   console.log('Editor browser checks passed: drafts, MCQ, imports, bank saves, mobile layout, highlighting, diagnostics, shortcuts and Vim.');
 } finally { await browser?.close(); await server.close(); }

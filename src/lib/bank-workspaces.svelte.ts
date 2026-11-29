@@ -500,6 +500,7 @@ class BankWorkspaceStore {
     try {
       const existing = (await readBankImages(database, bankId)).some(record => record.image.name.toLowerCase() === image.name.toLowerCase());
       if (existing) throw new Error(`That bank already has a picture named “${image.name}”.`);
+      if (this.switching || bankId === this.activeBankId) throw new Error('The active bank changed. Add the image again.');
       const tx = database.transaction(BANK_IMAGE_STORE, 'readwrite');
       tx.objectStore(BANK_IMAGE_STORE).put({ id: bankImageId(bankId, image.name), bankId, image: { ...image, bytes: new Uint8Array(image.bytes) } } satisfies BankImageRecord);
       await transactionDone(tx);

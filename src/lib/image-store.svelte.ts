@@ -132,6 +132,7 @@ class ImageStore {
 
   async put(name: string, bytes: Uint8Array, ext: string): Promise<void> {
     // The active image store is being swapped; a write now could land in the other bank.
+    const bankId = bankWorkspaces.activeBankId;
     if (bankWorkspaces.switching) throw new Error('Wait for the bank switch to finish, then add the image again.');
     const key = imageKeyFromReference(name) || name.trim();
     const record: StoredImage = {
@@ -141,7 +142,11 @@ class ImageStore {
       size:  bytes.byteLength,
       bytes,
     };
-    const transaction = (await openDb()).transaction([IMAGE_STORE, IMAGE_META_STORE], 'readwrite');
+    const database = await openDb();
+    if (bankWorkspaces.switching || bankWorkspaces.activeBankId !== bankId) {
+      throw new Error('The active bank changed. Add the image again.');
+    }
+    const transaction = database.transaction([IMAGE_STORE, IMAGE_META_STORE], 'readwrite');
     const meta = putImage(transaction, record);
     await transactionDone(transaction);
     noteBrowserImageChange();

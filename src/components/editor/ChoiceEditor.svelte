@@ -17,7 +17,7 @@
     <div class="choice" class:correct={answer === letter}>
       <label class="correct-control"><input type="radio" name="editor-correct-choice" checked={answer === letter} onchange={() => answer = letter} aria-label="Mark {letter} correct" />{letter}</label>
       <div class="choice-text">
-        <TypstSource rows={2} bind:value={choices[letter]} label="Choice {letter}" placeholder="Choice {letter} · Typst markup" />
+        <TypstSource rows={2} bind:value={choices[letter]} {imageBankId} label="Choice {letter}" placeholder="Choice {letter} · Typst markup" />
       </div>
       <div class="tools">
         <button onclick={() => move(index, -1)} disabled={index === 0} aria-label="Move {letter} up">↑</button>
