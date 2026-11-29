@@ -855,6 +855,15 @@
     }
     return overflows;
   });
+  let pendingEquationShrinks = $derived.by(() => {
+    const pending: EquationOverflow[] = [];
+    for (const [id, scopes] of equationOverflows) {
+      for (const scope of scopes) {
+        if (config[equationOverrideKey[scope]]?.[id] !== 'shrink') pending.push({ id, scope });
+      }
+    }
+    return pending;
+  });
 
   function equationNotices(id: string) {
     const scopes: EquationScope[] = [];
@@ -874,6 +883,19 @@
     showSelectedItem(id);
     const card = await revealLocatedQuestion(() => selectedList?.querySelector<HTMLElement>(`[data-selected-id="${CSS.escape(id)}"]`) ?? null);
     card?.querySelector<HTMLElement>('.overflowing summary')?.focus({ preventScroll: true });
+  }
+
+  function shrinkAllWideEquations() {
+    if (testEditor.transitioning || !pendingEquationShrinks.length) return;
+    const pending = pendingEquationShrinks;
+    for (const scope of ['question', 'solution'] as const) {
+      const entries = pending.filter(item => item.scope === scope).map(({ id }) => [id, 'shrink'] as const);
+      if (!entries.length) continue;
+      const key = equationOverrideKey[scope];
+      config[key] = { ...config[key], ...Object.fromEntries(entries) };
+    }
+    testEditor.checkpoint();
+    document.getElementById(`picker-tab-${pickerTab}`)?.focus({ preventScroll: true });
   }
 
   function setEquationLayout(event: MouseEvent, { id, scope }: EquationOverflow, mode?: EquationLayout) {
@@ -2095,7 +2117,13 @@ ${body}`;
           {#if config.customNarratives?.length} · {config.customNarratives.length} narrative{config.customNarratives.length === 1 ? '' : 's'}{/if}
         </span>
         {#if equationOverflows.size}
-          <button class="ghost tiny review-equations" onclick={reviewEquationWarnings}>Review layout ({equationOverflows.size})</button>
+          <div class="equation-review-actions">
+            <button class="ghost tiny review-equations" onclick={reviewEquationWarnings}>Review layout ({equationOverflows.size})</button>
+            {#if pendingEquationShrinks.length}
+              <button class="ghost tiny" onclick={shrinkAllWideEquations} disabled={testEditor.transitioning}
+                title="Use Shrink to fit for every question or solution flagged as too wide">Shrink all to fit</button>
+            {/if}
+          </div>
         {/if}
       </div>
       <div class="picker-add">
@@ -3479,6 +3507,7 @@ ${body}`;
   }
 
   .review-equations { color: var(--danger); }
+  .equation-review-actions { display: flex; flex-wrap: wrap; gap: 0.25rem; }
 
   .picker-section {
     display: flex;

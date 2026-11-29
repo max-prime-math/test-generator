@@ -496,6 +496,44 @@ try {
   await page.click('#picker-tab-selected');
   await page.waitForSelector(questionPoints, { visible: true });
   assert.equal(await page.$eval(questionPoints, input => input.value), '2.5');
+
+  await page.evaluate(async equations => {
+    const { testEditor } = await import('/src/lib/test-editor.svelte.ts');
+    const question = (id, body, solution = '') => ({ id, body, solution, points: 1, tags: [], createdAt: 1 });
+    const questions = [
+      question('bulk-first', equations.moderate, equations.wide),
+      question('bulk-fits', 'Explain your steps.', '$ x = 1 $'),
+      ...Array.from({ length: 98 }, (_, index) => question(`bulk-filler-${index}`, 'Show your reasoning.')),
+      question('bulk-next-page', equations.moderate, equations.moderate),
+    ];
+    Object.assign(testEditor.config, {
+      selectedIds: [], ownQuestions: [],
+      equationLayoutOverrides: { 'bulk-fits': 'full-width' },
+      solutionEquationLayoutOverrides: { 'bulk-first': 'reclaim-indent', 'bulk-fits': 'reclaim-indent' },
+    });
+    testEditor.addQuestions(questions.map(q => q.id), questions);
+  }, equations);
+  const shrinkAll = '::-p-text(Shrink all to fit)';
+  const bulkLayouts = () => page.evaluate(async () => {
+    const { testEditor } = await import('/src/lib/test-editor.svelte.ts');
+    const { equationLayoutOverrides, solutionEquationLayoutOverrides } = testEditor.config;
+    return [{ ...equationLayoutOverrides }, { ...solutionEquationLayoutOverrides }];
+  });
+  const beforeBulk = await bulkLayouts();
+  await page.waitForSelector(shrinkAll, { visible: true });
+  assert.match(await page.$eval('.review-equations', button => button.textContent), /Review layout \(2\)/);
+  assert.equal(await page.$('[data-selected-id="bulk-next-page"]'), null);
+  await page.focus(shrinkAll);
+  await page.keyboard.press('Enter');
+  assert.deepEqual(await bulkLayouts(), [
+    { 'bulk-fits': 'full-width', 'bulk-first': 'shrink', 'bulk-next-page': 'shrink' },
+    { 'bulk-first': 'shrink', 'bulk-fits': 'reclaim-indent', 'bulk-next-page': 'shrink' },
+  ], 'bulk shrink updates both scopes across pages and preserves layouts on fitting questions');
+  await page.waitForFunction(() => document.querySelector('.review-equations')?.textContent.includes('(1)'));
+  assert.equal(await page.$(shrinkAll), null, 'the only remaining warning is already set to shrink');
+  assert.match(await page.$eval('[data-selected-id="bulk-first"] [data-equation-scope="solution"]', notice => notice.textContent), /60% size/);
+  await page.click('button[aria-label="Undo"]');
+  assert.deepEqual(await bulkLayouts(), beforeBulk, 'one Undo restores both override maps');
   console.log('Page layout passed: column flow, question grouping, card-local points and equation fixes, PDF, and persistence.');
 } finally {
   await browser?.close();

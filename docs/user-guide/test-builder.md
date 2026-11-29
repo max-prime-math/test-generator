@@ -5,15 +5,15 @@ sidebar_position: 7
 
 The Test Builder turns selected bank questions into a Typst-backed PDF. It also saves test templates you can reuse later.
 
-![Build view with settings, preview, and question picker.](../assets/screenshots/build-test.png)
+![Build workspace with Page setup on the left, a two-column preview in the center, and Selected question cards on the right.](../assets/screenshots/build-test.png)
 
 ## Layout
 
-The Build view has three panels:
+The Build view has three panels.
 
-- Settings on the left
+- Page setup and other formatting sections on the left
 - PDF preview in the center
-- Question picker on the right
+- **Browse** and **Selected** on the right
 
 The picker's class filter follows the last class viewed in the Bank. It only filters questions; it never changes the test's title.
 
@@ -46,7 +46,7 @@ Use **+ New question** in the Build question picker to open a blank question in 
 a bank and click **Save to test and bank**. The chooser starts at **Homemade**, which is
 created if needed when you save the bank copy.
 
-Use **✎** on any question in the selected-question list to open it in the Editor. The Editor shows only that question, with three choices:
+Use **Edit** on a card in **Selected** to open that question in the Editor. The Editor shows three choices.
 
 - **Save for this test** keeps the change in this test only. The bank question is not changed.
 - **Save in original bank** overwrites the question in the bank it came from, even when that is another bank in a connected workspace folder, and uses the change in this test too. Other saved tests keep their own copies.
@@ -98,7 +98,7 @@ The Gradebook uses this type for category grouping and course-section weights.
 
 ## Bonus Questions
 
-In the selected-question list, use the bonus control to mark a question as bonus. Bonus questions keep their own point value and are labeled in the generated Typst/PDF output. In Gradebook snapshots, bonus points are kept separate from the base denominator.
+On a **Selected** card, choose **More actions → Bonus** to mark a question as bonus. Bonus questions keep their own point value and are labeled in the generated Typst/PDF output. In Gradebook snapshots, bonus points are kept separate from the base denominator.
 
 ## Adding a Saved Test to Gradebook
 
@@ -108,25 +108,47 @@ If the saved test type/category changes later, matching Gradebook assessments up
 
 ## Settings
 
-### Test Info
+### Page setup
 
 | Setting | Description |
 |---|---|
-| Title | Appears centered at the top. |
-| Test name | Optional second line below the title. |
-| Instructions | Shown below the name line in italics. |
-| Date | Include a date line, and optionally fill in the date. |
+| Paper | US Letter, US Legal, US Ledger / Tabloid, A3, A4, A5, B4 or B5. |
+| Orientation | Portrait or landscape. |
+| Test columns | Choose one or two columns for the student test. With two columns, you can show a vertical rule between them. |
+| Margins | Page margins in inches. |
+| Page numbers | Place numbers at the bottom inside, centre or outside. Inside and outside alternate sides for double-sided printing. |
 
-### Output
+### Advanced formatting
+
+Open **Advanced formatting** directly below **Page setup** to choose the document font, set the font size to 10, 11 or 12 pt, or change **Flush-left display math**. Use **Edit Typst preamble…** to edit the source for page styling and the test header. The section shows **Custom Typst** while a custom preamble is active. **Reset** restores the automatic preamble.
+
+### Test header
+
+| Setting | Description |
+|---|---|
+| Title | Printed at the top of the test. |
+| Test name | Optional text printed after the title. |
+| Instructions | Shown below the name line. |
+| Include date line | Adds a space for students to write the date. |
+
+### Question layout
 
 | Setting | Description |
 |---|---|
 | Answer space | Blank vertical space below each question, in centimeters. Each question in the selected list can override it. |
 | Fill remaining space | Questions using the default answer space share the unused height in their page or column. A numbered group shares one flexible answer area after its lettered parts. Enter a fixed value on a question to override the default. |
+| Keep each question together | Moves a question to the next page or column when it fits there as a whole. Taller questions can continue across breaks. |
 | First question number | The number of the first question, for a test that continues another, such as part 2 starting at 21. |
+| MCQ choice columns | **Auto** fits as many choices per row as possible without wrapping. Choose 1–5 to set a target. Wide choices can wrap or use fewer columns. |
 | MCQs first | Places multiple-choice questions before free-response questions. |
+| MCQ answer boxes | Adds a box for students to write their answer letter. |
+
+### Scoring
+
+| Setting | Description |
+|---|---|
 | Show point values | Point labels next to question numbers. **Bold point values** makes them bold. |
-| Show points total | Prints the test's total points. **Place it** puts it **On the title line**, **Under the instructions**, or **At the end of the test**. **Wording** sets the text, with `{total}` for the number (default "Total: {total} points"). |
+| Show points total | Prints the test's total points. Use **Total placement** to choose where it appears and **Wording** to set the text. Use `{total}` for the number. |
 
 ### Answer Key
 
@@ -137,19 +159,7 @@ If the saved test type/category changes later, matching Gradebook assessments up
 | Keep each solution together | Moves a solution to the next page or column instead of splitting it. Solutions taller than a full column can still split so their content stays visible. |
 | Include full MCQ solutions | Includes MCQ explanations in the verbose solution section. |
 
-### Formatting
-
-| Setting | Description |
-|---|---|
-| Font size | Body text size: 10, 11, or 12 pt. |
-| Paper | US Letter, US Legal, US Ledger / Tabloid, A3, A4, A5, B4 or B5. |
-| Keep each question together | Moves a question to the next page or column when it fits there as a whole. Taller questions can continue across breaks. |
-| MCQ choice columns | **Auto** fits as many choices per row as possible without wrapping. Choose 1–5 to set a target for this test. Text can wrap to reach that target, and wide choices can use fewer columns. |
-| Page numbers | None, or a page number at the bottom inside, centre or outside. Inside and outside alternate for double-sided printing: outside is on the right of odd pages and the left of even pages; inside is the reverse. |
-| Margin | Page margin in inches. |
-| Edit preamble manually… | Opens the raw Typst preamble for editing. This bypasses the form controls; **Reset** restores the automatic preamble. |
-
-Defaults for new tests are set in **Settings → Test Builder Defaults**.
+Defaults for new tests are set in **Settings → Test Builder**.
 
 ### Graph Defaults
 
@@ -157,7 +167,7 @@ Graph defaults configure `simple-plot` graphs written in question source (see [T
 
 ## Selecting Questions
 
-The picker on the right has **Browse** and **Selected** tabs. Each tab uses the full panel height and keeps its scroll position when you switch. The question count and total points remain visible above both tabs. Adding a question keeps you in Browse. Use the outward-arrow button beside the picker tabs to open a larger card for browsing and ordering. The inward-arrow button returns to the preview and restores the previous panel layout. On small screens, **Show questions** opens the picker using the full available space.
+The picker on the right has **Browse** and **Selected** tabs. Each tab keeps its scroll position when you switch, and the question count and total points remain visible. Adding a question keeps you in **Browse**. Use **Expand** beside the tabs to give either view the full workspace. Select **Preview** or press **Esc** in the picker to return. On small screens, **Show questions** opens the picker using the full available space.
 
 In **Browse**, search and choose banks and classes from their menus. Check as many as you like, or use **only** beside one to pick just that one. The menu button names your choice, such as "Algebra 1 +1", and each option shows how many questions match the other filters. With nothing checked, the menu includes everything. Choosing a class in the Bank switches Build to that class.
 
@@ -171,11 +181,34 @@ Use **Used on tests** to hide questions that already appear elsewhere. **Any oth
 - **All** adds every matching question, across all pages.
 - **Random** adds the number of randomly chosen matching questions set in the count box.
 
-The **Selected** tab shows the order and the test's total points. Drag the handle to reorder. Each question has a remove button (**✕**), an answer-space override, a bonus control, and, for multiple choice, **⟳** to shuffle its choices. **Shuffle MCQ** shuffles every multiple-choice question. **Shuffle order** puts the questions in a random order; the lettered questions of a generated section stay together as one item. **Clear all** empties the test.
+### Work with selected questions
 
-Long tests show 100 selected items at a time. Use **Previous** and **Next** to browse them, or the up and down arrows beside a question to move it between pages.
+In **Selected**, use **Points** to change the score on the test copy. For a question scored by part, open **Part points** to edit the individual scores and see the total. The bank question and any administered assessment keep their own scores.
+
+Use the card's **Answer space** field to set a fixed amount, **Fill** to take up the remaining space, or **Break** to start the next item in a new column or page. Drag a card by its handle to reorder it. **More actions** includes **Move up**, **Move down**, **Add narrative**, **Swap question**, **Bonus**, and **Remove**. Multiple-choice cards also offer **Shuffle choices**.
+
+![Expanded Selected workspace showing question cards with Points and Answer space alongside their stems and layout warnings.](../assets/screenshots/build-selected-expanded.png)
+
+**Shuffle MCQ** shuffles choices on all multiple-choice questions. **Shuffle order** randomizes question order while keeping lettered questions in a generated section together. **Clear all** empties the test. Build's **Undo** can recover test edits.
+
+Long tests show 100 selected items at a time. Use **Previous** and **Next** to browse them. **Move up** and **Move down** can move a question across page boundaries.
 
 You can also add questions from the Question Bank or the Editor: check them and choose **Add to…** → **Current test** or **New test**. See [Adding Questions to a Test](./question-bank.md#adding-questions-to-a-test).
+
+### Fix equations that are too wide
+
+If a display equation overflows in a two-column layout, **Review layout** jumps to the first affected card in **Selected**. The card identifies whether the equation is in the **Question** or the **Solution**. Solution warnings appear when the two-column answer key is included in the preview.
+
+![Selected question card with separate Too wide warnings for question and solution equations, followed by the inline Points and Answer space fields.](../assets/screenshots/build-equation-warning.png)
+
+- **Reclaim equation indent** removes the inset from a flush-left display equation.
+- **Shrink to fit** reduces the equation only as much as it needs, down to 60% of its original size. The warning stays if it still needs more width.
+- **Full width** spans both columns for the affected question or solution.
+- **Add a line break in Editor** opens the test copy. Inside the equation, type a backslash (`\`) followed by a newline where the expression can continue. Choose **Save for this test** to apply the edit.
+
+Question and solution layout fixes are saved separately and carry through to PDF export. Reopen the applied fix on the card and choose **Reset** to clear it.
+
+Choose **Shrink all to fit** beside **Review layout** to apply **Shrink to fit** to every flagged question and solution in the test. Equations that still need more width at the 60% limit keep their warnings. One **Undo** reverses the bulk change.
 
 ## Preview and Export
 
