@@ -27,9 +27,11 @@ try {
   assert.deepEqual(await row(), ['Average (mean)', '-']);
   await page.evaluate(async () => {
     const { gradebook } = await import('/src/lib/gradebook.svelte.ts');
-    const assessment = gradebook.addExternalAssessment({ sectionId: 'section', name: 'Test', testType: 'test', totalPoints: 10 });
-    for (const [studentId, points] of [['zero', 0], ['three', 3], ['nine', 9], ['inactive', 10]]) {
-      gradebook.updateScore({ sectionId: 'section', assessmentId: assessment.id, studentId, points, state: 'normal' });
+    const assessment = gradebook.addExternalAssessment({ sectionId: 'section', name: 'Test', testType: 'test', questionPoints: [4, 6] });
+    for (const [studentId, first, second] of [['zero', 0, 0], ['three', 1, 2], ['nine', 3, 6], ['inactive', 4, 6], ['excused', 4, 4]]) {
+      [first, second].forEach((points, index) => gradebook.updateQuestionScore({
+        sectionId: 'section', assessmentId: assessment.id, studentId, questionId: assessment.questionSnapshots[index].questionId, points,
+      }));
     }
     gradebook.updateScore({ sectionId: 'section', assessmentId: assessment.id, studentId: 'excused', points: 8, state: 'excused' });
   });
@@ -53,13 +55,55 @@ try {
   assert.equal(await page.$('.overview-stack .section-removal'), null);
   await page.click('[title="Hide section tools"]');
   assert.equal(await page.$('.section-removal'), null, 'section actions hide with the right pane');
+
+  await page.click('.score-grid .score-cell');
+  const gradingRow = () => page.$$eval('.grading-grid tfoot button', buttons => buttons.map(button => button.textContent.trim()));
+  assert.deepEqual(await gradingRow(), ['Median', '2 – 20%', '1', '2'], 'Grading shares the summary mode and ignores blank question scores');
+  for (const expected of [
+    ['Minimum', '0 – 0%', '0', '0'],
+    ['Maximum', '9 – 90%', '3', '6'],
+    ['Average (mean)', '3.3 – 32.5%', '1.3', '2.7'],
+  ]) {
+    await page.click('.grading-grid tfoot td:nth-child(3) button');
+    assert.deepEqual(await gradingRow(), expected);
+  }
+  const clickControl = (group, label) => page.$eval(`[aria-label="${group}"]`, (element, text) => {
+    [...element.querySelectorAll('button')].find(button => button.textContent === text).click();
+  }, label);
+  await clickControl('Grade total display', 'Percent');
+  assert.deepEqual(await gradingRow(), ['Average (mean)', '32.5%', '1.3', '2.7']);
+
+  const questionInput = '.grading-grid [aria-label="Q1 score for zero Student"]';
+  await page.$eval(questionInput, input => {
+    input.value = '2';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  assert.deepEqual(await gradingRow(), ['Average (mean)', '37.5%', '2', '2.7'], 'question summaries update during score entry');
+  await page.click('.score-history button:first-child');
+  assert.deepEqual(await gradingRow(), ['Average (mean)', '32.5%', '1.3', '2.7'], 'undo restores the summary');
+
+  await clickControl('Record scores', 'Total only');
+  assert.deepEqual(await gradingRow(), ['Average (mean)', '3.3', '32.5%']);
+  await page.evaluate(async () => {
+    const { gradebook } = await import('/src/lib/gradebook.svelte.ts');
+    const assessmentId = gradebook.assessments[0].id;
+    const fourth = gradebook.students.find(student => student.firstName === 'Fourth');
+    gradebook.updateScore({ sectionId: 'section', assessmentId, studentId: fourth.id, state: 'alternative', points: 1, alternativeTotalPoints: 2 });
+    gradebook.updateScore({ sectionId: 'section', assessmentId, studentId: 'ungraded', state: 'missing', points: null });
+    gradebook.updateSection('section', { missingGradePolicy: 'zero' });
+  });
+  assert.deepEqual(await gradingRow(), ['Average (mean)', '2.6', '34%'], 'totals respect alternative denominators and missing-as-zero policy');
   await page.setViewport({ width: 390, height: 844 });
+  await page.waitForFunction(() => document.querySelector('.mobile-score-entry-list .class-summary').checkVisibility());
+  assert.match(await page.$eval('.mobile-score-entry-list .class-summary', element => element.textContent), /34%/);
+  await page.click('.mobile-score-entry-list .class-summary button');
+  await page.evaluate(() => [...document.querySelectorAll('.view-switch button')].find(button => button.textContent === 'Overview').click());
   await page.waitForFunction(() => getComputedStyle(document.querySelector('.mobile-score-cards')).display !== 'none');
   assert.match(await page.$eval('.mobile-score-cards .class-summary', element => element.textContent), /Median/);
   await page.click('.mobile-score-cards .class-summary .mobile-student-summary');
   assert.match(await page.$eval('.mobile-score-cards .class-summary', element => element.textContent), /Minimum/);
   assert.deepEqual(errors, []);
-  console.log('Gradebook summary: mean, odd/even median, min/max, zero and excluded scores, display toggle, mobile, and right-pane section actions passed.');
+  console.log('Gradebook summary: Overview and Grading totals, per-question statistics, live edits and undo, alternate denominators, missing scores, and mobile passed.');
 } finally {
   await browser?.close();
   await server.close();

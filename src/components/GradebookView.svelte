@@ -259,6 +259,7 @@
   let trashedSections = $derived(gradebook.sections.filter((section) => section.trashedAt));
   let selectedSection = $derived(activeSections.find((section) => section.id === selectedSectionId) ?? null);
   let sectionStudents = $derived(selectedSectionId ? gradebook.studentsForSection(selectedSectionId, { includeInactive: true, sortBy: studentSort }) : []);
+  let activeSectionStudents = $derived(selectedSectionId ? gradebook.studentsForSection(selectedSectionId) : []);
   let filteredStudents = $derived.by(() => {
     const query = studentSearch.trim();
     const sections = query ? [selectedSection, ...activeSections.filter(section => section.id !== selectedSectionId)] : [selectedSection];
@@ -1145,6 +1146,38 @@
     }), assessmentDisplay === 'percent');
   }
 
+  function gradingAssessmentSummary(assessment: GradebookAssessment) {
+    const scores = activeSectionStudents.map(student => gradebook.scoreFor(assessment.id, student.id));
+    const points = summarize(scores.map(score => gradePoints(score, selectedSection)));
+    const percent = gradingTotalDisplay === 'points' ? '-' : summarize(
+      scores.map(score => gradePercent(score, assessment, selectedSection)), true,
+    );
+    const display = gradingTotalDisplay === 'points' ? points
+      : gradingTotalDisplay === 'percent' ? percent
+      : percent === '-' ? points : `${points} – ${percent}`;
+
+    const questionScores = new Map<string, number[]>();
+    if (gradingByQuestion) {
+      for (const score of scores) {
+        if (score?.state !== 'normal') continue;
+        for (const { questionId, points } of score.questionScores ?? []) {
+          if (points === null) continue;
+          const values = questionScores.get(questionId);
+          if (values) values.push(points);
+          else questionScores.set(questionId, [points]);
+        }
+      }
+    }
+
+    return {
+      points,
+      display,
+      questions: gradingByQuestion
+        ? assessment.questionSnapshots.map(snapshot => summarize(questionScores.get(snapshot.questionId) ?? []))
+        : [],
+    };
+  }
+
   function finalSummary(): string {
     return summarize(summaryStudents.map(studentFinalPercent), true);
   }
@@ -1162,9 +1195,9 @@
     return overviewSort !== column ? '' : overviewSortDirection === 'asc' ? ' ↑' : ' ↓';
   }
 
-  let overviewTitle = $state<{ anchor: HTMLButtonElement; text: string; left: number; edge: 'top' | 'bottom'; offset: number } | null>(null);
+  let overviewTitle = $state<{ anchor: HTMLElement; text: string; left: number; edge: 'top' | 'bottom'; offset: number } | null>(null);
 
-  function showOverviewTitle(anchor: HTMLButtonElement, title: string) {
+  function showOverviewTitle(anchor: HTMLElement, title: string) {
     const bounds = anchor.getBoundingClientRect();
     const tooltipWidth = Math.min(360, window.innerWidth - 16);
     const below = bounds.bottom < window.innerHeight / 2;
@@ -1177,7 +1210,14 @@
     };
   }
 
-  function hideOverviewTitle(anchor?: HTMLButtonElement) {
+  function handleOverviewPointerMove(event: PointerEvent) {
+    if (event.pointerType === 'touch') return;
+    const cell = (event.target as Element).closest<HTMLTableCellElement>('[data-assessment-title]');
+    if (!cell) hideOverviewTitle();
+    else if (overviewTitle?.anchor !== cell) showOverviewTitle(cell, cell.dataset.assessmentTitle!);
+  }
+
+  function hideOverviewTitle(anchor?: HTMLElement) {
     if (!anchor || overviewTitle?.anchor === anchor) overviewTitle = null;
   }
 
@@ -2043,20 +2083,15 @@
           </article>
         </div>
         <div class="score-grid-wrap" use:pinOverviewHeader onscroll={updateOverviewTitle}>
-          <table class="score-grid" style:--overview-column-count={overviewAssessments.length + 2}>
+          <table class="score-grid" style:--overview-column-count={overviewAssessments.length + 2}
+            onpointermove={handleOverviewPointerMove} onpointerleave={() => hideOverviewTitle()}>
             <thead>
               <tr>
                 <th aria-sort={overviewAriaSort('name')}><button class="overview-column" onclick={() => sortOverview('name')} title="Sort by student name">Student{overviewSortIndicator('name')}</button></th>
                 <th aria-sort={overviewAriaSort('total')}><button class="overview-column" onclick={() => sortOverview('total')} title="Sort by final grade">Total{overviewSortIndicator('total')}</button></th>
                 {#each overviewAssessments as assessment (assessment.id)}
-                  <th aria-sort={overviewAriaSort(assessment.id)}>
+                  <th aria-sort={overviewAriaSort(assessment.id)} data-assessment-title={assessment.savedTestName}>
                     <button class="overview-column assessment-column" onclick={() => sortOverview(assessment.id)}
-                      onpointermove={event => {
-                        if (event.pointerType !== 'touch' && overviewTitle?.anchor !== event.currentTarget) {
-                          showOverviewTitle(event.currentTarget, assessment.savedTestName);
-                        }
-                      }}
-                      onpointerleave={event => hideOverviewTitle(event.currentTarget)}
                       onfocus={event => {
                         if (event.currentTarget.matches(':focus-visible')) showOverviewTitle(event.currentTarget, assessment.savedTestName);
                       }}
@@ -2083,7 +2118,7 @@
                       </button>
                     </td>
                     {#each overviewAssessments as assessment (assessment.id)}
-                      <td>
+                      <td data-assessment-title={assessment.savedTestName}>
                         <button class="score-cell" onclick={() => { selectedAssessmentId = assessment.id; gradebookMode = 'grading'; }}>
                           <span>{overviewScore(student.id, assessment)}</span>
                           {#if isDropped(student.id, assessment.id)}<span class="dropped-score-label">Dropped</span>{/if}
@@ -2095,11 +2130,11 @@
               {/if}
             </tbody>
             <tfoot>
-              <tr class="class-summary" title="Grades included in totals for active students; click to change summary">
-                <th scope="row"><button class="summary-cell" onclick={cycleSummary}>{summaryLabel}</button></th>
+              <tr class="class-summary">
+                <th scope="row" title="Grades included in totals for active students; click to change summary"><button class="summary-cell" onclick={cycleSummary}>{summaryLabel}</button></th>
                 <td><button class="summary-cell" onclick={cycleSummary} aria-label={`${summaryLabel} final grade; change summary`}>{finalSummary()}</button></td>
                 {#each overviewAssessments as assessment (assessment.id)}
-                  <td><button class="summary-cell" onclick={cycleSummary} aria-label={`${summaryLabel} for ${assessment.savedTestName}; change summary`}>{assessmentSummary(assessment)}</button></td>
+                  <td data-assessment-title={assessment.savedTestName}><button class="summary-cell" onclick={cycleSummary} aria-label={`${summaryLabel} for ${assessment.savedTestName}; change summary`}>{assessmentSummary(assessment)}</button></td>
                 {/each}
               </tr>
             </tfoot>
@@ -2113,6 +2148,7 @@
 
       </div>
       {:else if gradebookMode === 'grading' && selectedAssessment}
+        {@const summary = gradingAssessmentSummary(selectedAssessment)}
         <section class="grading-view">
           <div class="panel-header">
             <div class="grading-heading">
@@ -2279,6 +2315,11 @@
                 </div>
               {/each}
             {/if}
+            <article class="mobile-score-card class-summary">
+              <button type="button" class="mobile-student-summary" onclick={cycleSummary}>
+                <strong>{summaryLabel}</strong><strong>{summary.display}</strong>
+              </button>
+            </article>
           </div>
           <div class="grading-grid-wrap" use:fitScoreGrid>
             <table class="grading-grid" class:total-only={!gradingByQuestion}>
@@ -2401,6 +2442,33 @@
                   {/each}
                 {/if}
               </tbody>
+              <tfoot>
+                <tr class="class-summary">
+                  <th class="grading-name" scope="row"><button type="button" class="summary-cell" onclick={cycleSummary}>{summaryLabel}</button></th>
+                  {#if gradingByQuestion}
+                    <td class="frozen-total total-cell">
+                      <button type="button" class="summary-cell" onclick={cycleSummary}
+                        aria-label={`${summaryLabel} assessment total, ${summary.display}. Change summary.`}>{summary.display}</button>
+                    </td>
+                    {#each selectedAssessment.questionSnapshots as snapshot, index (snapshot.questionId)}
+                      <td>
+                        <button type="button" class="summary-cell" onclick={cycleSummary}
+                          aria-label={`${summaryLabel} for question ${snapshot.label}, ${summary.questions[index]}. Change summary.`}>{summary.questions[index]}</button>
+                      </td>
+                    {/each}
+                  {:else}
+                    <td class="frozen-total">
+                      <button type="button" class="summary-cell" onclick={cycleSummary}
+                        aria-label={`${summaryLabel} score in points, ${summary.points}. Change summary.`}>{summary.points}</button>
+                    </td>
+                    <td class="total-cell">
+                      <button type="button" class="summary-cell" onclick={cycleSummary}
+                        aria-label={`${summaryLabel} assessment total, ${summary.display}. Change summary.`}>{summary.display}</button>
+                    </td>
+                  {/if}
+                  <td class="score-state"></td>
+                </tr>
+              </tfoot>
             </table>
           </div>
           {#if pointsEdit && pointsEdit.assessmentId === selectedAssessment.id}
@@ -4172,10 +4240,13 @@
   .score-grid td:hover,
   .score-grid th:focus-within,
   .score-grid td:focus-within { background: var(--bg-3); }
-  .score-grid .class-summary th,
-  .score-grid .class-summary td { background: var(--bg-2); border-top: 2px solid var(--border); font-weight: 600; }
-  .score-grid .class-summary th { text-align: left; }
-  .summary-cell { width: 100%; border: 0; border-radius: 0; box-shadow: none; background: transparent; text-align: inherit; }
+  :is(.score-grid, .grading-grid) .class-summary > :is(th, td) { background: var(--bg-2); border-top: 2px solid var(--border); font-weight: 600; }
+  .class-summary th { text-align: left; }
+  .summary-cell { width: 100%; border: 0; border-radius: 0; box-shadow: none; background: transparent; text-align: inherit; font-weight: inherit; }
+  .grading-grid .class-summary > :is(th, td) { padding: 0; }
+  .grading-grid .class-summary td:not(.total-cell) { text-align: right; }
+  .grading-grid .summary-cell { padding: 8px 6px; white-space: nowrap; }
+  .grading-grid .summary-cell:focus-visible { outline-offset: -2px; }
   .score-grid button:hover { background: transparent; }
   .score-grid button:focus-visible { outline-offset: -2px; }
   .overview-column { width: 100%; border-radius: 0; box-shadow: none; background: transparent; text-align: inherit; }

@@ -72,7 +72,7 @@ try {
       const tooltip = '.overview-title-tooltip';
       const first = '.score-grid thead th:nth-child(3) button';
       const second = '.score-grid thead th:nth-child(4) button';
-      const hoverHeading = async selector => {
+      const hoverCell = async selector => {
         const point = await page.$eval(selector, el => {
           const bounds = el.getBoundingClientRect();
           return { x: bounds.left + 12, y: bounds.top + 10 };
@@ -80,14 +80,18 @@ try {
         await page.mouse.move(point.x, point.y);
       };
       await page.mouse.move(0, 0);
-      await hoverHeading(first);
+      await hoverCell(first);
       await page.waitForSelector(tooltip, { visible: true });
       assert.equal(await page.$eval(tooltip, el => el.textContent), 'Assessment 0: Applications of quadratic functions and equations');
-      await hoverHeading(second);
+      await hoverCell(second);
       await page.waitForFunction(selector => document.querySelector(selector)?.textContent === 'Assessment 1', {}, tooltip);
       assert.equal(await page.$eval(tooltip, el => el.textContent), 'Assessment 1');
       assert.equal((await page.$$(tooltip)).length, 1, 'moving across the headings replaces the tooltip');
-      await page.mouse.move(0, 0);
+      await hoverCell('.score-grid tbody tr:nth-child(4) td:nth-child(3)');
+      await page.waitForFunction(selector => document.querySelector(selector)?.textContent.startsWith('Assessment 0:'), {}, tooltip);
+      await hoverCell('.score-grid tbody tr:nth-child(4) td:nth-child(4)');
+      await page.waitForFunction(selector => document.querySelector(selector)?.textContent === 'Assessment 1', {}, tooltip);
+      await hoverCell('.score-grid tbody tr:nth-child(4) td:nth-child(2)');
       await page.waitForSelector(tooltip, { hidden: true });
       await page.focus('.score-grid thead th:nth-child(2) button');
       await page.keyboard.press('Tab');
@@ -133,6 +137,15 @@ try {
     });
     assert.ok(grid.atBottom && grid.headerVisible && grid.lastVisible && grid.summaryVisible, JSON.stringify(grid));
     assert.ok(grid.frozenName && grid.frozenTotal, JSON.stringify(grid));
+    const summaryCell = await page.$eval('.score-grid tfoot', footer => {
+      const rightOfFrozen = footer.querySelector('td').getBoundingClientRect().right;
+      const y = footer.getBoundingClientRect().top + 10;
+      const x = rightOfFrozen + 12;
+      return { x, y, title: document.elementFromPoint(x, y)?.closest('td')?.dataset.assessmentTitle };
+    });
+    assert.ok(summaryCell.title, 'a horizontally scrolled assessment footer cell is visible');
+    await page.mouse.move(summaryCell.x, summaryCell.y);
+    await page.waitForFunction(title => document.querySelector('.overview-title-tooltip')?.textContent === title, {}, summaryCell.title);
   }
   assert.deepEqual(errors, []);
   console.log('Overview scrolling passed: uniform columns, title tooltips, local horizontal scrolling, stable page height, and frozen headers.');
