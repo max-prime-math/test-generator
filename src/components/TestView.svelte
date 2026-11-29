@@ -505,11 +505,11 @@
     return selectedList?.querySelector<HTMLElement>(`[data-selected-id="${CSS.escape(id)}"]`) ?? null;
   }
 
-  async function locatePreviewQuestion(id: string) {
+  async function locatePreviewQuestion(id: string, moveFocus = false) {
     pickerExpanded = false;
     hoveredQ = null;
     await tick();
-    buildPreview?.locateQuestion(id);
+    buildPreview?.locateQuestion(id, moveFocus);
   }
 
   function onSelectedDoubleClick(event: MouseEvent, id: string) {
@@ -2409,7 +2409,7 @@ ${body}`;
                   <details class="sel-more">
                     <summary aria-label="More actions for question {label}">More actions</summary>
                     <div class="sel-secondary-actions">
-                      <button class="ghost tiny" onclick={() => locatePreviewQuestion(q.id)}>Show in preview</button>
+                      <button class="ghost tiny" onclick={(event) => locatePreviewQuestion(q.id, event.detail === 0)}>Show in preview</button>
                       {#if selectedItems.length > 1}
                         <button class="ghost tiny" data-move aria-label="Move question {label} up" disabled={!canMoveSelectedItem(contentIndex, -1)}
                           onclick={() => moveSelectedItem(q.id, -1)}>↑ Move up</button>

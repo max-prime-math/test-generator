@@ -112,21 +112,41 @@ try {
 
   const previewRegion = (scope, id) => `[data-preview-scope="${scope}"][data-preview-id="${id}"]`;
   await page.waitForSelector(previewRegion('question', 'q30'));
+  await page.$eval('.zoom-controls [title="Zoom in"]', zoom => { for (let i = 0; i < 30; i++) zoom.click(); });
+  await page.waitForFunction(() => document.querySelector('.zoom-label').textContent.trim() === '300%');
   await page.click('[data-selected-id="q30"] .sel-body', { clickCount: 2 });
-  await page.waitForSelector(`${previewRegion('question', 'q30')}[data-preview-located]`);
-  const highlight = await page.$eval('[data-preview-located] > rect', rect => {
-    const style = getComputedStyle(rect);
-    const zoom = Number(getComputedStyle(rect.closest('.svg-page')).zoom);
-    return { fill: style.fill, vectorEffect: style.vectorEffect, width: parseFloat(style.strokeWidth) * zoom };
-  });
-  assert.equal(highlight.fill, 'none');
-  assert.equal(highlight.vectorEffect, 'non-scaling-stroke');
-  assert.ok(Math.abs(highlight.width - 1) < 0.01, 'jump highlight is one screen pixel wide');
+  await page.waitForSelector('[data-preview-located="q30"]');
+  const highlight = await page.$eval('[data-preview-located="q30"]', (outline, selector) => {
+    const style = getComputedStyle(outline);
+    const mark = outline.getBoundingClientRect();
+    const region = document.querySelector(selector).getBoundingClientRect();
+    return {
+      outsideZoom: outline.parentElement.matches('.svg-scroll'),
+      focusInsidePreview: outline.parentElement.contains(document.activeElement),
+      border: style.borderTopWidth,
+      background: style.backgroundColor,
+      error: Math.max(Math.abs(mark.left - region.left), Math.abs(mark.top - region.top)),
+    };
+  }, previewRegion('question', 'q30'));
+  assert.ok(highlight.outsideZoom && highlight.error <= 1, 'unzoomed outline aligns with the zoomed question');
+  assert.equal(highlight.focusInsidePreview, false, 'a pointer jump does not focus the zoomed preview');
+  assert.equal(highlight.border, '1px');
+  assert.equal(highlight.background, 'rgba(0, 0, 0, 0)');
   await page.waitForFunction(() => document.querySelector('.svg-scroll').scrollTop > 500);
+  await button('Fit');
   await button('Browse');
   await page.click(`${previewRegion('question', 'q30')} > rect`, { clickCount: 2 });
   await page.waitForFunction(() => document.activeElement.closest('[data-selected-id]')?.dataset.selectedId === 'q30');
   assert.equal(await activeTab(), 'picker-tab-selected');
+
+  const locatedCard = '[data-selected-id="q30"]';
+  await page.click(`${locatedCard} .sel-more summary`);
+  const showInPreview = `${locatedCard} ::-p-aria(Show in preview)`;
+  await page.focus(showInPreview);
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(selector => document.activeElement.matches(selector), {}, previewRegion('question', 'q30'));
+  assert.equal(await page.evaluate(() => getComputedStyle(document.activeElement).outlineStyle), 'none',
+    'the zoomed SVG does not draw a native focus ring');
 
   await setScroll('.selected-list', 200);
   const selectedScroll = await scroll('.selected-list');

@@ -120,7 +120,11 @@
   // variables as dependencies (avoids infinite re-run loops).
   let svgResult  = $state<string | null>(null);
   let renderedSource = $state<string | null>(null);
-  let locateRequest = $state<{ id: string; source: string } | null>(null);
+  let locateRequest = $state<{ id: string; source: string; moveFocus: boolean } | null>(null);
+  let jumpRegion = $state.raw<SVGElement | null>(null);
+  let focusRegion = $state.raw<SVGElement | null>(null);
+  let outlineBounds = $state<{ left: number; top: number; width: number; height: number } | null>(null);
+  let jumpOutlineTimer: ReturnType<typeof setTimeout> | undefined;
   let previewPaused = $state(false);
   let errorMsg   = $state<string | null>(null);
   let compilerUnavailable = $state(false);
@@ -280,10 +284,36 @@
 
   let effectiveZoom = $derived(fitMode ? fitZoom : manualZoom);
 
-  export function locateQuestion(id: string) {
+  $effect(() => {
+    const region = jumpRegion ?? focusRegion;
+    const scroller = scrollEl;
+    // The DOM has the new SVG and zoom by the time this effect runs.
+    svgResult;
+    effectiveZoom;
+    if (!region || !scroller || !scroller.contains(region)) {
+      outlineBounds = null;
+      return;
+    }
+    const updateBounds = () => {
+      const frame = scroller.getBoundingClientRect();
+      const rect = region.getBoundingClientRect();
+      outlineBounds = {
+        left: Math.round(rect.left - frame.left + scroller.scrollLeft - scroller.clientLeft),
+        top: Math.round(rect.top - frame.top + scroller.scrollTop - scroller.clientTop),
+        width: Math.round(rect.width),
+        height: Math.round(rect.height),
+      };
+    };
+    updateBounds();
+    const observer = new ResizeObserver(updateBounds);
+    observer.observe(scroller);
+    return () => observer.disconnect();
+  });
+
+  export function locateQuestion(id: string, moveFocus: boolean) {
     showSource = false;
     previewPaused = false;
-    locateRequest = { id, source: previewSource ?? source };
+    locateRequest = { id, source: previewSource ?? source, moveFocus };
   }
 
   $effect(() => {
@@ -308,9 +338,10 @@
       left: scrollEl.scrollLeft + horizontalOffset,
       behavior,
     });
-    region.focus({ preventScroll: true });
-    region.setAttribute('data-preview-located', '');
-    window.setTimeout(() => region.removeAttribute('data-preview-located'), 1600);
+    if (request.moveFocus) region.focus({ preventScroll: true });
+    jumpRegion = region;
+    clearTimeout(jumpOutlineTimer);
+    jumpOutlineTimer = setTimeout(() => jumpRegion = null, 1600);
   });
 
   function findQuestion(event: MouseEvent | KeyboardEvent) {
@@ -810,6 +841,7 @@
   }
 
   onDestroy(() => {
+    clearTimeout(jumpOutlineTimer);
     printRequests.clear();
     studentPageCounts.clear();
     for (const entry of printCache.values()) URL.revokeObjectURL(entry.url);
@@ -935,10 +967,20 @@
       {/if}
       <div class="svg-scroll" class:stale={compiling || !!errorMsg} aria-busy={compiling} bind:this={scrollEl}>
         <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div class="svg-page" style:zoom={effectiveZoom} style:--preview-zoom={effectiveZoom}
-          ondblclick={findQuestion} onkeydown={findQuestion} onclick={findQuestion}>
+        <div class="svg-page" style:zoom={effectiveZoom}
+          ondblclick={findQuestion} onkeydown={findQuestion} onclick={findQuestion}
+          onfocusin={(event) => {
+            const target = event.target;
+            focusRegion = target instanceof SVGElement && target.matches('[data-preview-id]:focus-visible') ? target : null;
+          }}
+          onfocusout={() => focusRegion = null}>
           {@html svgResult}
         </div>
+        {#if outlineBounds}
+          <div class="preview-location-outline" aria-hidden="true" data-preview-located={jumpRegion?.dataset.previewId}
+            style:left={`${outlineBounds.left}px`} style:top={`${outlineBounds.top}px`}
+            style:width={`${outlineBounds.width}px`} style:height={`${outlineBounds.height}px`}></div>
+        {/if}
       </div>
     {:else if compilerUnavailable}
       {@render compilerRecovery()}
@@ -1229,6 +1271,7 @@
   .preview-error p, .preview-error details { margin: .4rem 0; }
 
   .svg-scroll {
+    position: relative;
     flex: 1;
     min-height: 0; /* critical: lets overflow-y: auto actually scroll */
     overflow-y: auto;
@@ -1260,14 +1303,14 @@
     display: block;
   }
 
-  .svg-page :global([data-preview-id]) { pointer-events: none; }
+  .svg-page :global([data-preview-id]) { pointer-events: none; outline: none; }
   .svg-page :global([data-preview-id] > rect) { fill: none; pointer-events: none; }
-  .svg-page :global([data-preview-id]:focus-visible > rect),
-  .svg-page :global([data-preview-located] > rect) {
-    stroke: var(--primary);
-    /* SVG transforms and the preview's CSS zoom scale strokes independently. */
-    vector-effect: non-scaling-stroke;
-    stroke-width: calc(1px / var(--preview-zoom, 1));
+  .preview-location-outline {
+    position: absolute;
+    box-sizing: border-box;
+    border: 1px solid var(--primary);
+    pointer-events: none;
+    z-index: 1;
   }
 
   .status {
