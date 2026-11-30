@@ -135,8 +135,8 @@ Open **Advanced formatting** directly below **Page setup** to choose the documen
 
 | Setting | Description |
 |---|---|
-| Answer space | Blank vertical space below each question, in centimeters. Each question in the selected list can override it. |
-| Fill remaining space | Questions using the default answer space share the unused height in their page or column. A numbered group shares one flexible answer area after its lettered parts. Enter a fixed value on a question to override the default. |
+| Answer space | Blank vertical space below each question, in centimeters. With **Fill remaining space** on, this is the minimum. Set it to 0 to allocate only the unused space. |
+| Fill remaining space | After reserving the minimum answer space, eligible questions share the unused height in their page or column. A numbered group gets one share of the unused height after its lettered parts. In the selected list, edit a question's amount and toggle **Fill** independently. |
 | Keep each question together | Moves a question to the next page or column when it fits there as a whole. Taller questions can continue across breaks. |
 | First question number | The number of the first question, for a test that continues another, such as part 2 starting at 21. |
 | MCQ choice columns | **Auto** fits as many choices per row as possible without wrapping. Choose 1–5 to set a target. Wide choices can wrap or use fewer columns. |

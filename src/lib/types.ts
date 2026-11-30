@@ -385,6 +385,8 @@ export interface TestConfig {
   answerSpace: number;    // Default blank space in cm below each question
   /** Share the unused page or column height among questions that use default spacing. */
   answerSpaceFill?: boolean;
+  /** Default minimum in cm when filling. Older tests with fill enabled have a zero minimum. */
+  answerSpaceFillMinimum?: number;
   startNumber?: number;   // Number of the first question (e.g. 21 for the second part of a test); 1 when unset
   answerSpaceOverrides: Record<string, number>; // Per-question overrides keyed by question ID
   bonusQuestionIds: string[]; // Question IDs that should be labeled and graded as bonus questions

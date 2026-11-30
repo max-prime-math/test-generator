@@ -51,7 +51,21 @@ try {
     await page.click('button[aria-label="Redo"]');
     assert.equal(await page.$eval(selector, input => input.checked), true);
   }
-  assert.equal(await page.$eval('#t-space', input => input.disabled), true);
+  assert.equal(await page.$eval('#t-space', input => input.disabled), false);
+  assert.equal(await page.$eval('#t-space', input => input.value), '4', 'fill starts with the existing answer-space amount');
+  const replaceNumber = async (selector, value) => {
+    await page.click(selector);
+    await page.keyboard.down('Control');
+    await page.keyboard.press('a');
+    await page.keyboard.up('Control');
+    await page.type(selector, value);
+    await page.keyboard.press('Tab');
+  };
+  await replaceNumber('#t-space', '5');
+  assert.equal(await page.$eval('#t-answer-space-fill', input => input.checked), true);
+  await page.click('#t-answer-space-fill');
+  assert.equal(await page.$eval('#t-space', input => input.value), '5', 'turning off fill keeps the fixed amount');
+  await page.click('#t-answer-space-fill');
 
   const result = await page.evaluate(async () => {
     const { testEditor } = await import('/src/lib/test-editor.svelte.ts');
@@ -107,13 +121,23 @@ try {
         keepLayouts.push({ pageColumns, split, kept, oversized });
       }
     }
-    const fillSource = generateTypst({
+    const fillConfig = {
       ...config, answerSpace: 4, answerSpaceFill: testEditor.config.answerSpaceFill,
+      answerSpaceFillMinimum: testEditor.config.answerSpaceFillMinimum,
       keepQuestionsTogether: testEditor.config.keepQuestionsTogether, showAnswerKey: false,
       answerSpaceOverrides: { fixed: 4 },
       pageBreakAfter: { fixed: { pagebreak: true } },
-    }, ['a', 'b', 'fixed', 'next-column'].map(id => testQuestion(id, `${positionMarker(id)}Show your work.`)));
+    };
+    const fillQuestions = ['a', 'b', 'fixed', 'next-column'].map(id => testQuestion(id, `${positionMarker(id)}Show your work.`));
+    const fillSource = generateTypst(fillConfig, fillQuestions);
     const fillPositions = await readPositions(fillSource);
+    const mixedFillConfig = {
+      ...fillConfig,
+      answerSpaceOverrides: { ...fillConfig.answerSpaceOverrides, a: 2 },
+      pageBreakAfter: { ...fillConfig.pageBreakAfter, a: { vfill: true } },
+    };
+    const mixedFillPositions = await readPositions(generateTypst(mixedFillConfig, fillQuestions));
+    const legacyFillSource = generateTypst({ ...fillConfig, answerSpaceFillMinimum: undefined }, fillQuestions);
     const fillPreview = await compileSvg(fillSource);
     if (fillPreview.error) throw new Error(fillPreview.error);
     const fillPdf = await compile(fillSource);
@@ -164,6 +188,8 @@ try {
       keepLayouts,
       fillPositions,
       fillSource,
+      mixedFillPositions,
+      legacyFillSource,
       mathLayouts,
       config: {
         pageColumns: testEditor.config.pageColumns,
@@ -213,6 +239,14 @@ try {
   assert.equal(nextColumn.page, a.page);
   assert.ok(nextColumn.x - fixed.x > 150, 'an explicit break still advances to the next column');
   assert.match(result.fillSource, /#v\(4cm\)\n\]\n\n#colbreak\(\)/, 'the fixed override keeps its length even when it equals the old default');
+  assert.match(result.fillSource, /#v\(5cm\)\n\]\n\n#v\(1fr\)/, 'the default minimum is reserved before fill');
+  assert.match(result.legacyFillSource, /\n\]\n\n#v\(1fr\)/, 'legacy fill still works with no minimum');
+  assert.equal((result.legacyFillSource.match(/#v\([0-9]+cm\)/g) ?? []).length, 1, 'only the fixed override reserves space in a legacy test');
+  const mixed = result.mixedFillPositions;
+  const firstGap = mixed.b.y - mixed.a.y;
+  const secondGap = mixed.fixed.y - mixed.b.y;
+  assert.ok(firstGap > 2 * 72 / 2.54 && secondGap > 5 * 72 / 2.54, 'both questions get space beyond their minimum');
+  assert.ok(Math.abs(secondGap - firstGap - 3 * 72 / 2.54) < 1, 'questions split the leftover height after reserving their own minima');
   for (const { orientation, pageColumns, positions } of result.breakLayouts) {
     assert.equal(positions.length, 3, `${orientation}: all questions with explicit breaks render`);
     const [first, second, third] = positions;
@@ -242,6 +276,7 @@ try {
   assert.equal(await page.$eval('[aria-label="Vertical rule between test columns"]', (input) => input.checked), true, 'draft keeps the divider');
   assert.equal(await page.$eval('#t-keep-questions-together', input => input.checked), true, 'draft keeps question grouping');
   assert.equal(await page.$eval('#t-answer-space-fill', input => input.checked), true, 'draft keeps flexible answer space');
+  assert.equal(await page.$eval('#t-space', input => input.value), '5', 'draft keeps the default minimum');
 
   await page.select('#t-page-columns', '1');
   await page.waitForFunction(() => !document.querySelector('[aria-label="Vertical rule between test columns"]'));
@@ -263,13 +298,17 @@ try {
   await page.waitForSelector(firstChoices, { visible: true });
   const answerSpace = '[data-display-question-id="first-mcq"] .space-value input';
   const fillButton = '[data-display-question-id="first-mcq"] .space-fill';
-  assert.equal(await page.$eval(answerSpace, input => input.value), '');
-  await page.type(answerSpace, '4');
+  assert.equal(await page.$eval(answerSpace, input => input.value), '5');
+  await replaceNumber(answerSpace, '2');
+  assert.equal(await page.$eval(fillButton, button => button.getAttribute('aria-pressed')), 'true');
+  await page.click(fillButton);
   assert.equal(await page.$eval(fillButton, button => button.getAttribute('aria-pressed')), 'false');
-  assert.equal(await page.$eval(answerSpace, input => input.value), '4');
+  assert.equal(await page.$eval(answerSpace, input => input.value), '2');
+  await page.click('#t-answer-space-fill');
   await page.click(fillButton);
   assert.equal(await page.$eval(fillButton, button => button.getAttribute('aria-pressed')), 'true');
-  assert.equal(await page.$eval(answerSpace, input => input.value), '');
+  assert.equal(await page.$eval(answerSpace, input => input.value), '2', 'individual Fill keeps the minimum when test-wide fill is off');
+  await page.click('#t-answer-space-fill');
   assert.equal(await page.$eval(firstChoices, select => select.selectedOptions[0].textContent), 'Use test setting (3)');
   assert.equal(await page.$('[data-display-question-id="written"] .sel-choice-columns'), null);
   await page.select(firstChoices, '1');
@@ -313,6 +352,8 @@ try {
   }, savedTestId), { mcqChoiceColumns: 3, mcqChoiceColumnOverrides: { 'first-mcq': 'auto' }, keepQuestionsTogether: true, answerSpaceFill: true });
   await page.click('#picker-tab-selected');
   assert.equal(await page.$eval(firstChoices, select => select.value), 'auto', 'the question override survives reload');
+  assert.equal(await page.$eval(answerSpace, input => input.value), '2', 'the question minimum survives reload');
+  assert.equal(await page.$eval(fillButton, button => button.getAttribute('aria-pressed')), 'true', 'the question fill survives reload');
   await page.select(firstChoices, 'test');
   const inherited = await choicePositions();
   assert.ok(Math.abs(inherited['first-mcq-D'] - inherited['first-mcq-A']) < 1, 'clearing the override restores the test layout');

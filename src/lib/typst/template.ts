@@ -616,13 +616,22 @@ ${displayMathRules(config)}
 ${visibleHeader}`;
 }
 
-export function usesDefaultAnswerSpaceFill(config: TestConfig, id: string): boolean {
-  return config.answerSpaceFill === true && config.answerSpaceOverrides[id] === undefined;
+export function fillsAnswerSpace(config: TestConfig, id: string): boolean {
+  return config.pageBreakAfter[id]?.vfill === true
+    || (config.answerSpaceFill === true && config.answerSpaceOverrides[id] === undefined);
+}
+
+export function defaultAnswerSpace(config: TestConfig): number {
+  return config.answerSpaceFill ? config.answerSpaceFillMinimum ?? 0 : config.answerSpace;
+}
+
+export function questionAnswerSpace(config: TestConfig, id: string): number {
+  return config.answerSpaceOverrides[id] ?? defaultAnswerSpace(config);
 }
 
 function fixedAnswerSpace(config: TestConfig, id: string): string {
-  if (usesDefaultAnswerSpaceFill(config, id)) return '';
-  return `\n  #v(${config.answerSpaceOverrides[id] ?? config.answerSpace}cm)`;
+  const space = questionAnswerSpace(config, id);
+  return space === 0 && fillsAnswerSpace(config, id) ? '' : `\n  #v(${space}cm)`;
 }
 
 function questionBlock(config: TestConfig): string {
@@ -665,7 +674,7 @@ ${questionBlock(config)}[
     align: top,
     [*${num}.*], [${ptsText}${body}],
   )${fixedAnswerSpace(config, q.id)}
-]${usesDefaultAnswerSpaceFill(config, q.id) ? '\n#v(1fr)' : ''}`;
+]${fillsAnswerSpace(config, q.id) ? '\n#v(1fr)' : ''}`;
   });
 }
 
@@ -985,7 +994,7 @@ ${question}
     appendColumnPart(runs, question, fullWidth);
     // A numbered group shares one flexible answer area after its lettered parts.
     const layout = config.pageBreakAfter[item.questions.at(-1)!.id];
-    if (layout?.vfill || item.questions.some(q => usesDefaultAnswerSpaceFill(config, q.id))) appendColumnPart(runs, '#v(1fr)', fullWidth);
+    if (item.questions.some(q => fillsAnswerSpace(config, q.id))) appendColumnPart(runs, '#v(1fr)', fullWidth);
     if (layout?.pagebreak) appendColumnPart(runs, twoColumns && !fullWidth ? '#colbreak()' : '#pagebreak()', fullWidth);
   }
 

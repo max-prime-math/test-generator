@@ -7,7 +7,7 @@
   import { CLASSES, DEMO_CLASSES, findSection } from '../lib/curriculum';
   import { customClasses } from '../lib/custom-classes.svelte';
   import { type EquationLayout, type GradebookSection, type McqChoiceColumns, type Question, type PageNumberPlacement, type SavedTest, type TestType } from '../lib/types';
-  import { displayMathRules, generateTypst, generatePreamble, generateAnswerKeyPage, groupTestItems, hasMcqAnswers, pointsTotalPreview, questionLabels, sortQuestions, usesDefaultAnswerSpaceFill, EQUATION_LAYOUT_SELECTOR, MCQ_POSITION_SELECTOR, SMALL_EQUATION_SCALE_PERCENT, type EquationLayoutMeasurement, type EquationLayoutTarget, type EquationScope, type McqPosition } from '../lib/typst/template';
+  import { defaultAnswerSpace, displayMathRules, fillsAnswerSpace, generateTypst, generatePreamble, generateAnswerKeyPage, groupTestItems, hasMcqAnswers, pointsTotalPreview, questionAnswerSpace, questionLabels, sortQuestions, EQUATION_LAYOUT_SELECTOR, MCQ_POSITION_SELECTOR, SMALL_EQUATION_SCALE_PERCENT, type EquationLayoutMeasurement, type EquationLayoutTarget, type EquationScope, type McqPosition } from '../lib/typst/template';
   import { queryValues } from '../lib/typst/compiler';
   import { appState } from '../lib/app-state.svelte';
   import { fuzzyScoreMultiLower, narrativeIndex, narrativeSearchText, questionSearchText } from '../lib/search-index';
@@ -1349,24 +1349,34 @@ ${body}`;
   let randomCount = $state(5);
 
   // ── Per-question answer-space overrides ───────────────────────────────
-  function getSpace(id: string): number {
-    return config.answerSpaceOverrides[id] ?? config.answerSpace;
+  function setDefaultSpace(value: number) {
+    if (!Number.isFinite(value) || value < 0 || value > 20) return;
+    if (config.answerSpaceFill) config.answerSpaceFillMinimum = value;
+    else config.answerSpace = value;
   }
 
-  function setSpace(id: string, raw: string) {
-    const val = parseFloat(raw);
-    if (isNaN(val) || val < 0) return;
-    if (config.answerSpaceFill && hasVfill(id)) {
-      setAfterLayout(id, { pagebreak: hasPageBreak(id) });
+  function setDefaultFill(enabled: boolean) {
+    if (enabled) {
+      config.answerSpaceFillMinimum = config.answerSpace;
+    } else if (config.answerSpaceFillMinimum !== undefined) {
+      config.answerSpace = config.answerSpaceFillMinimum;
+      config.answerSpaceFillMinimum = undefined;
     }
-    if (!config.answerSpaceFill && val === config.answerSpace) {
-      // Same as the default — remove the override
-      const next = { ...config.answerSpaceOverrides };
-      delete next[id];
-      config.answerSpaceOverrides = next;
-    } else {
-      config.answerSpaceOverrides = { ...config.answerSpaceOverrides, [id]: val };
+    config.answerSpaceFill = enabled || undefined;
+  }
+
+  function setSpace(id: string, value: number) {
+    if (!Number.isFinite(value) || value < 0 || value > 20) return;
+    const fills = fillsAnswerSpace(config, id);
+    if (value === defaultAnswerSpace(config) && (!config.answerSpaceFill || fills)) {
+      clearSpaceOverride(id);
+      return;
     }
+    // A custom amount normally disables inherited fill. Keep fill active when editing its minimum.
+    if (config.answerSpaceFill && fills && !hasVfill(id)) {
+      setAfterLayout(id, { vfill: true, pagebreak: hasPageBreak(id) });
+    }
+    config.answerSpaceOverrides = { ...config.answerSpaceOverrides, [id]: value };
   }
 
   function clearSpaceOverride(id: string) {
@@ -1432,24 +1442,16 @@ ${body}`;
   }
 
   function toggleVfill(id: string) {
-    if (config.answerSpaceFill) {
-      if (usesDefaultAnswerSpaceFill(config, id) || hasVfill(id)) {
-        setSpace(id, String(config.answerSpace));
-      } else {
-        clearSpaceOverride(id);
-      }
-      return;
+    const fills = fillsAnswerSpace(config, id);
+    const inheritsFill = !fills && config.answerSpaceFill === true && questionAnswerSpace(config, id) === defaultAnswerSpace(config);
+    if (inheritsFill) clearSpaceOverride(id);
+    if (fills && config.answerSpaceFill && !hasOverride(id)) {
+      config.answerSpaceOverrides = { ...config.answerSpaceOverrides, [id]: questionAnswerSpace(config, id) };
     }
-    const enabling = !hasVfill(id);
     setAfterLayout(id, {
-      vfill: enabling,
+      vfill: !fills && !inheritsFill,
       pagebreak: hasPageBreak(id),
     });
-    if (enabling) {
-      setSpace(id, '0');
-    } else if (getSpace(id) === 0) {
-      clearSpaceOverride(id);
-    }
   }
 
   // ── Custom preamble ───────────────────────────────────────────────────
@@ -1988,12 +1990,14 @@ ${body}`;
           <summary class="settings-heading">Question layout</summary>
           <div class="settings-fields">
             <div class="field field-inline">
-              <label for="t-space">Answer space <span class="field-hint">(cm)</span></label>
-              <input id="t-space" type="number" min="0" max="20" step="0.5" bind:value={config.answerSpace} disabled={config.answerSpaceFill} />
+              <label for="t-space">{config.answerSpaceFill ? 'Minimum answer space' : 'Answer space'} <span class="field-hint">(cm)</span></label>
+              <input id="t-space" type="number" min="0" max="20" step="0.5" value={defaultAnswerSpace(config)}
+                oninput={(e) => setDefaultSpace(e.currentTarget.valueAsNumber)}
+                onblur={(e) => (e.currentTarget.value = String(defaultAnswerSpace(config)))} />
             </div>
             <label class="checkbox-row" title="Share remaining space on each page or column among questions using the default answer space">
               <input id="t-answer-space-fill" type="checkbox" checked={config.answerSpaceFill ?? false}
-                onchange={(e) => (config.answerSpaceFill = e.currentTarget.checked || undefined)} />
+                onchange={(e) => setDefaultFill(e.currentTarget.checked)} />
               Fill remaining space
             </label>
             <label class="checkbox-row" title="Move a question to the next page or column if it fits there as a whole">
@@ -2304,7 +2308,7 @@ ${body}`;
               {@const q = content.question}
               {@const i = selectedQuestionIndexes.get(q.id) ?? contentIndex}
               {@const label = selectedLabels.get(q.id) ?? i + 1}
-              {@const usesFill = usesDefaultAnswerSpaceFill(config, q.id) || hasVfill(q.id)}
+              {@const usesFill = fillsAnswerSpace(config, q.id)}
               {#if hasMcqBoundary && i === 0 && isMCQ(q)}
                 <div class="sel-group-label"><span>Multiple choice</span></div>
               {/if}
@@ -2373,18 +2377,18 @@ ${body}`;
                         oncommit={(points, path) => testEditor.setQuestionPoints(questionsById.get(q.id) ?? q, points, path)} />
                     </div>
                     <div class="sel-space">
-                      <span class="sel-field-label">Answer space</span>
+                      <span class="sel-field-label">{usesFill ? 'Minimum answer space' : 'Answer space'}</span>
                       <div class="sel-space-control">
                         <label class="space-value">
                           <input
                             type="number" min="0" max="20" step="0.5"
                             class:overridden={hasOverride(q.id)}
-                            value={config.answerSpaceFill && usesFill ? undefined : getSpace(q.id)}
-                            placeholder={config.answerSpaceFill && usesFill ? 'Fill' : undefined}
-                            oninput={(e) => setSpace(q.id, e.currentTarget.value)}
-                            aria-label="Answer space in centimeters"
+                            value={questionAnswerSpace(config, q.id)}
+                            oninput={(e) => setSpace(q.id, e.currentTarget.valueAsNumber)}
+                            onblur={(e) => (e.currentTarget.value = String(questionAnswerSpace(config, q.id)))}
+                            aria-label={usesFill ? 'Minimum answer space in centimeters' : 'Answer space in centimeters'}
                           />
-                          <span class="space-unit" style:visibility={config.answerSpaceFill && usesFill ? 'hidden' : undefined}>cm</span>
+                          <span class="space-unit">cm</span>
                         </label>
                         <button class="ghost tiny space-fill" class:active={usesFill} aria-label="Fill remaining answer space"
                           aria-pressed={usesFill} onclick={() => toggleVfill(q.id)}>Fill</button>
