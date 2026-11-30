@@ -185,7 +185,9 @@ Use **Used on tests** to hide questions that already appear elsewhere. **Any oth
 
 Use **Show options** above **Selected** to show or hide formatting controls and **More actions** on all cards. Use **Points** to change the score on the test copy. For a question scored by part, open **Part points** to edit the individual scores and see the total. The bank question and any administered assessment keep their own scores.
 
-Use the card's **Answer space** field to set a fixed amount, **Fill** to take up the remaining space, or **Break** to start the next item in a new column or page. **More actions** includes **Move up**, **Move down**, **Add narrative**, **Swap question**, **Bonus**, and **Remove**. Multiple-choice cards also offer **Shuffle choices**.
+Choose **×** in the card header to take the question out of this test. The bank copy stays available, and **Undo** restores the question to the test.
+
+Use the card's **Answer space** field to set a fixed amount, **Fill** to take up the remaining space, or **Break** to start the next item in a new column or page. **More actions** includes **Move up**, **Move down**, **Add narrative**, **Swap question**, and **Bonus**. Multiple-choice cards also offer **Shuffle choices**.
 
 Click a question number, enter its new printed number, and press **Enter** to move it. This uses the test’s **First question number** and moves lettered groups together. Turn off **MCQs first** to move between question types. **Esc** cancels the number edit. You can also drag a card by its handle to reorder it.
 

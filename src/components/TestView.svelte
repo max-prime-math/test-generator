@@ -672,6 +672,18 @@
     }
   }
 
+  async function removeSelectedQuestion(id: string, keyboard: boolean) {
+    const index = selectedQuestionIndexes.get(id) ?? 0;
+    onPickerLeave();
+    toggleQuestion(id);
+    if (!keyboard) return;
+
+    await tick();
+    const next = selectedQuestions[index] ?? selectedQuestions[index - 1];
+    const action = next && selectedCard(next.id)?.querySelector<HTMLButtonElement>('[data-edit-selected]');
+    (action || document.getElementById('picker-tab-selected'))?.focus();
+  }
+
   function handlePickerItemKeydown(e: KeyboardEvent, id: string) {
     if (e.key !== 'Enter' && e.key !== ' ') return;
     e.preventDefault();
@@ -2361,6 +2373,9 @@ ${body}`;
                     <button class="ghost tiny" data-edit-selected aria-label="Edit question {label}"
                       onclick={() => testQuestionEditor.start(q, label)}>Edit</button>
                     <DisplayModeButton compact onopen={() => openBuildDisplay(q, selectedQuestions, 'selected')} label="Open question {label} in the display window" />
+                    <button class="ghost tiny danger-text" aria-label="Remove question {label} from test"
+                      title="Remove question {label} from test" disabled={testEditor.transitioning}
+                      onclick={(event) => removeSelectedQuestion(q.id, event.detail === 0)}>×</button>
                   </div>
                 </div>
                 {#if numberMove?.id === q.id && numberMove.error}
@@ -2428,7 +2443,6 @@ ${body}`;
                       <button class="ghost tiny" class:active={swapFor === q.id} onclick={() => swapFor = swapFor === q.id ? null : q.id}
                         aria-label="Swap question {label}" aria-expanded={swapFor === q.id}>Swap question</button>
                       <button class="ghost tiny" aria-pressed={isBonusQuestion(q.id)} onclick={() => toggleBonusQuestion(q.id)}>Bonus</button>
-                      <button class="ghost tiny danger-text" aria-label="Remove question {label} from test" onclick={() => toggleQuestion(q.id)}>Remove</button>
                     </div>
                     {#if swapFor === q.id}
                       {@const matches = alternatives(q).slice(0, 12)}
