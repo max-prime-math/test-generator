@@ -407,12 +407,22 @@ try {
   await page.reload({ waitUntil: 'networkidle0' });
   await waitForSource(page, questionSource, example);
   assert.equal(await page.$(questionSource + ' .cm-line span'), null, 'highlighting preference survives reload');
+  const vimStatus = `${resizableSource} .cm-vim-panel`;
+  await page.waitForSelector(vimStatus, { visible: true });
+  assert.match(await page.$eval(vimStatus, el => el.textContent), /--NORMAL--/);
+  await openEditorSettings();
+  assert.ok(await page.$eval(vimStatus, el => {
+    const { x, y, width, height } = el.getBoundingClientRect();
+    return Boolean(document.elementFromPoint(x + width / 2, y + height / 2)?.closest('.settings-overlay'));
+  }), 'Settings covers the Vim status bar and receives pointer input');
+  await closeSettings();
   await page.focus(questionSource);
   await page.keyboard.press('f');
   await page.keyboard.press('[');
   await checkBrackets('cm-matchingBracket', '[]');
   await page.keyboard.press('0');
   await page.keyboard.press('i');
+  assert.match(await page.$eval(vimStatus, el => el.textContent), /--INSERT--/);
   await page.keyboard.type('Practice ');
   await page.keyboard.press('Escape');
   await waitForSource(page, questionSource, 'Practice ' + example);

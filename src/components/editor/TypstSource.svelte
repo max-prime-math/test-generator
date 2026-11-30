@@ -179,6 +179,8 @@
 
 <style>
   .source {
+    /* Keep CodeMirror panels above the source text and inside the field's stacking context. */
+    isolation: isolate;
     min-width: 0;
     min-height: calc(var(--source-rows) * 1.5em + 1rem);
     display: flex;
