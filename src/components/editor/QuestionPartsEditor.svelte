@@ -73,20 +73,25 @@
   </div>
 
   {#each parts.items as part, index}
+    {@const label = `Part ${String.fromCharCode(97 + index)}`}
     <section class:hidden={part.hidden}>
-      <header>
-        <strong>Part {String.fromCharCode(97 + index)})</strong>
-        <label class="visible"><input type="checkbox" checked={!part.hidden} onchange={(event) => part.hidden = !event.currentTarget.checked} /> Include</label>
-        {#if parts.pointsMode === 'parts'}
-          <label class="points">Points<input type="number" min="0" step="0.5" bind:value={part.points} disabled={part.hidden} /></label>
-        {/if}
-        <div class="tools">
-          <button type="button" onclick={() => move(index, -1)} disabled={index === 0} aria-label="Move part {index + 1} up">↑</button>
-          <button type="button" onclick={() => move(index, 1)} disabled={index === parts.items.length - 1} aria-label="Move part {index + 1} down">↓</button>
-          <button type="button" onclick={() => remove(index)} disabled={parts.items.length <= 2} aria-label="Remove part {index + 1}">×</button>
-        </div>
-      </header>
-      <MarkupEditor context={`${context}:item:${index}`} label={`Part ${String.fromCharCode(97 + index)}`} bind:value={part.body} rows={4} {imageBankId} />
+      <MarkupEditor context={`${context}:item:${index}`} {label} bind:value={part.body} rows={4} {imageBankId}>
+        {#snippet header(pictureActions)}
+          <header>
+            <strong>{label})</strong>
+            <label class="visible"><input type="checkbox" checked={!part.hidden} onchange={(event) => part.hidden = !event.currentTarget.checked} /> Include</label>
+            {#if parts.pointsMode === 'parts'}
+              <label class="points">Points<input type="number" min="0" step="0.5" bind:value={part.points} disabled={part.hidden} /></label>
+            {/if}
+            <div class="tools">
+              <button type="button" onclick={() => move(index, -1)} disabled={index === 0} aria-label="Move part {index + 1} up">↑</button>
+              <button type="button" onclick={() => move(index, 1)} disabled={index === parts.items.length - 1} aria-label="Move part {index + 1} down">↓</button>
+              <button type="button" onclick={() => remove(index)} disabled={parts.items.length <= 2} aria-label="Remove part {index + 1}">×</button>
+            </div>
+            {@render pictureActions()}
+          </header>
+        {/snippet}
+      </MarkupEditor>
     </section>
   {/each}
 

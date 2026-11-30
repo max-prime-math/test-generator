@@ -297,6 +297,14 @@ try {
   const stem = '.cm-content[aria-label="Question stem / shared directions"]';
   await page.waitForSelector(stem, { visible: true });
   assert.equal(await page.$eval(stem, sourceText), 'Use the equation $x + y = 4$.');
+  const partHeader = await page.$eval('.cm-content[aria-label="Part a"]', field => {
+    const part = field.closest('section');
+    return {
+      labels: [...part.querySelectorAll('strong')].map(label => label.textContent),
+      buttons: [...part.querySelectorAll('header button')].map(button => button.textContent.trim()),
+    };
+  });
+  assert.deepEqual(partHeader, { labels: ['Part a)'], buttons: ['↑', '↓', '×', '▦ Add graph', '▣ Add picture'] });
   await clickText('fieldset button', '+ Add part');
   await page.type('.cm-content[aria-label="Part c"]', 'Explain your reasoning.');
   await page.waitForFunction(`(${draftsContain})('Explain your reasoning.')`);
