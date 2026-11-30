@@ -64,6 +64,7 @@
   } from '../lib/class-set-print';
   import { DEFAULT_DOCUMENT_FONT, DOCUMENT_FONTS, type DocumentFontGroup } from '../lib/typst/document-fonts';
   import DisplayModeButton from './DisplayModeButton.svelte';
+  import QuestionActionButton from './QuestionActionButton.svelte';
   import { displayMode, type DisplayModeQuestion } from '../lib/display-mode.svelte';
   import { displayQuestionFromDraft } from '../lib/display-question';
   import { revealLocatedQuestion } from '../lib/question-locator';
@@ -2370,12 +2371,12 @@ ${body}`;
                   {/if}
                   {#if isBonusQuestion(q.id)}<span class="sel-bonus">Bonus</span>{/if}
                   <div class="sel-actions">
-                    <button class="ghost tiny" data-edit-selected aria-label="Edit question {label}"
-                      onclick={() => testQuestionEditor.start(q, label)}>Edit</button>
-                    <DisplayModeButton compact onopen={() => openBuildDisplay(q, selectedQuestions, 'selected')} label="Open question {label} in the display window" />
-                    <button class="ghost tiny danger-text" aria-label="Remove question {label} from test"
-                      title="Remove question {label} from test" disabled={testEditor.transitioning}
-                      onclick={(event) => removeSelectedQuestion(q.id, event.detail === 0)}>×</button>
+                    <QuestionActionButton icon="edit" compact outlined data-edit-selected label="Edit question {label}"
+                      onclick={() => testQuestionEditor.start(q, label)} />
+                    <DisplayModeButton compact outlined onopen={() => openBuildDisplay(q, selectedQuestions, 'selected')}
+                      label="Open question {label} in the display window" />
+                    <QuestionActionButton icon="remove" compact outlined label="Remove question {label} from test"
+                      disabled={testEditor.transitioning} onclick={(event) => removeSelectedQuestion(q.id, event.detail === 0)} />
                   </div>
                 </div>
                 {#if numberMove?.id === q.id && numberMove.error}

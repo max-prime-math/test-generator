@@ -152,6 +152,17 @@ try {
   await page.click('::-p-aria(Show options)');
   const removeFirst = '[data-selected-id="q1"] button[aria-label="Remove question 1 from test"]';
   await page.waitForSelector(removeFirst, { visible: true });
+  const cardActions = await page.$$eval('[data-selected-id="q1"] .sel-item-top .sel-actions button', buttons =>
+    buttons.map(button => {
+      const { width, height } = button.getBoundingClientRect();
+      const { borderColor } = getComputedStyle(button);
+      return { width, height, borderColor, hasIcon: Boolean(button.querySelector('svg')), text: button.textContent.trim() };
+    }));
+  assert.equal(cardActions.length, 3);
+  assert.ok(cardActions.every(action => action.width === 27 && action.height === 27 && action.hasIcon && action.text === ''),
+    'the three header actions use matching square icon buttons');
+  assert.notEqual(cardActions[1].borderColor, 'rgba(0, 0, 0, 0)');
+  assert.ok(cardActions.every(action => action.borderColor === cardActions[1].borderColor), 'all three buttons have the same visible border');
   await page.focus(removeFirst);
   await page.keyboard.press('Enter');
   await page.waitForSelector('[data-selected-id="q1"]', { hidden: true });

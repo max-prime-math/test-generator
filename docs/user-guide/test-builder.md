@@ -185,7 +185,7 @@ Use **Used on tests** to hide questions that already appear elsewhere. **Any oth
 
 Use **Show options** above **Selected** to show or hide formatting controls and **More actions** on all cards. Use **Points** to change the score on the test copy. For a question scored by part, open **Part points** to edit the individual scores and see the total. The bank question and any administered assessment keep their own scores.
 
-Choose **×** in the card header to take the question out of this test. The bank copy stays available, and **Undo** restores the question to the test.
+Use the pencil icon in the card header to edit the question or **×** to remove it from the test. The bank copy stays available, and **Undo** restores a removed question.
 
 Use the card's **Answer space** field to set a fixed amount, **Fill** to take up the remaining space, or **Break** to start the next item in a new column or page. **More actions** includes **Move up**, **Move down**, **Add narrative**, **Swap question**, and **Bonus**. Multiple-choice cards also offer **Shuffle choices**.
 
